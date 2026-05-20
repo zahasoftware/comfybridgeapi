@@ -32,6 +32,32 @@ public sealed class WorkflowInjectionServiceTests
         Assert.Equal("uploaded-frame.png", imageValue);
     }
 
+    [Fact]
+    public void InjectInputs_AcceptsIntegerType_AsLong()
+    {
+        var service = new WorkflowInjectionService();
+        var template = BuildTemplate("int");
+        var inputs = new JsonObject { ["image"] = 3_000_000_000L };
+
+        var result = service.InjectInputs(template, inputs);
+
+        var value = result["1"]?["inputs"]?["image"]?.GetValue<long>();
+        Assert.Equal(3_000_000_000L, value);
+    }
+
+    [Fact]
+    public void InjectInputs_AcceptsNumberType_AsLong()
+    {
+        var service = new WorkflowInjectionService();
+        var template = BuildTemplate("number");
+        var inputs = new JsonObject { ["image"] = 3_000_000_000L };
+
+        var result = service.InjectInputs(template, inputs);
+
+        var value = result["1"]?["inputs"]?["image"]?.GetValue<long>();
+        Assert.Equal(3_000_000_000L, value);
+    }
+
     private static WorkflowTemplate BuildTemplate(string inputType)
     {
         var workflow = JsonNode.Parse("""

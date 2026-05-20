@@ -34,7 +34,7 @@ public sealed class WorkflowInjectionService : IWorkflowInjectionService
                 throw new InputValidationException($"Missing required input '{name}'.");
             }
 
-            // For integer fields, accept compatible values and normalize to int.
+            // For integer fields, accept compatible values and normalize to long.
             if (IsIntegerType(type) && TryCoerceInteger(value, out var coercedInteger))
             {
                 inputs[name] = JsonValue.Create(coercedInteger);
@@ -57,7 +57,8 @@ public sealed class WorkflowInjectionService : IWorkflowInjectionService
             "string" => value is JsonValue jsonValue && jsonValue.TryGetValue<string>(out _),
             "image" or "file" => value is JsonValue fileValue && fileValue.TryGetValue<string>(out _),
             "int" or "integer" => TryCoerceInteger(value, out _),
-            "float" or "double" or "number" => value is JsonValue numberValue && (numberValue.TryGetValue<double>(out _) || numberValue.TryGetValue<decimal>(out _)),
+            "float" or "double" or "number" => value is JsonValue numberValue
+                && (numberValue.TryGetValue<long>(out _) || numberValue.TryGetValue<double>(out _) || numberValue.TryGetValue<decimal>(out _)),
             "bool" or "boolean" => value is JsonValue boolValue && boolValue.TryGetValue<bool>(out _),
             _ => true
         };
@@ -69,7 +70,7 @@ public sealed class WorkflowInjectionService : IWorkflowInjectionService
         return normalized is "int" or "integer";
     }
 
-    private static bool TryCoerceInteger(JsonNode value, out int result)
+    private static bool TryCoerceInteger(JsonNode value, out long result)
     {
         result = default;
 
@@ -78,40 +79,38 @@ public sealed class WorkflowInjectionService : IWorkflowInjectionService
             return false;
         }
 
-        if (jsonValue.TryGetValue<int>(out result))
+        if (jsonValue.TryGetValue<long>(out result))
         {
             return true;
         }
 
-        if (jsonValue.TryGetValue<long>(out var longValue)
-            && longValue >= int.MinValue
-            && longValue <= int.MaxValue)
+        if (jsonValue.TryGetValue<int>(out var intValue))
         {
-            result = (int)longValue;
+            result = intValue;
             return true;
         }
 
         if (jsonValue.TryGetValue<decimal>(out var decimalValue)
-            && decimalValue >= int.MinValue
-            && decimalValue <= int.MaxValue
+            && decimalValue >= long.MinValue
+            && decimalValue <= long.MaxValue
             && decimal.Truncate(decimalValue) == decimalValue)
         {
-            result = (int)decimalValue;
+            result = (long)decimalValue;
             return true;
         }
 
         if (jsonValue.TryGetValue<double>(out var doubleValue)
-            && doubleValue >= int.MinValue
-            && doubleValue <= int.MaxValue
+            && doubleValue >= long.MinValue
+            && doubleValue <= long.MaxValue
             && double.IsFinite(doubleValue)
             && Math.Truncate(doubleValue) == doubleValue)
         {
-            result = (int)doubleValue;
+            result = (long)doubleValue;
             return true;
         }
 
         if (jsonValue.TryGetValue<string>(out var stringValue)
-            && int.TryParse(stringValue, out var parsedValue))
+            && long.TryParse(stringValue, out var parsedValue))
         {
             result = parsedValue;
             return true;
