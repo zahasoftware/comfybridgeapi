@@ -169,6 +169,7 @@ public sealed class AiWorkflowClient(HttpClient httpClient, IOptions<WorkflowAiO
             sb.AppendLine("    \"<camelCaseInputName>\": {");
             sb.AppendLine("      \"nodeId\": \"<node-key-in-workflow>\",");
             sb.AppendLine("      \"nodeClass\": \"<class_type-value>\",");
+            sb.AppendLine("      \"nodeTitle\": \"<_meta.title-value-if-available>\",");
             sb.AppendLine("      \"nodeIndex\": 0,");
             sb.AppendLine("      \"field\": \"<exact-key-inside-node-inputs>\"");
             sb.AppendLine("    }");
@@ -184,13 +185,15 @@ public sealed class AiWorkflowClient(HttpClient httpClient, IOptions<WorkflowAiO
             sb.AppendLine("A field is mappable when its effective value resolves to a literal string, number, or bool.");
             sb.AppendLine("That literal may appear directly in the target node, OR indirectly through a referenced Primitive node such as PrimitiveInt/PrimitiveFloat/PrimitiveBoolean.");
             sb.AppendLine("If a node input is an array like [\"128:125\", 0], inspect the referenced node. If that referenced node exposes a literal 'value', map the user-facing field to that Primitive node's 'value' field.");
+            sb.AppendLine("The class sections below are EXAMPLES, not limits. You must analyze editable fields in ANY node class.");
+            sb.AppendLine("For every mapped input include nodeId, nodeClass (exact class_type), and nodeTitle (_meta.title when available).");
             sb.AppendLine();
             sb.AppendLine("### CLIPTextEncode  (field: 'text')");
             sb.AppendLine("  First occurrence  → inputName: \"prompt\",         type: \"string\",  example: \"a cinematic landscape, photorealistic\"");
             sb.AppendLine("  Second occurrence → inputName: \"negativePrompt\", type: \"string\",  example: \"blurry, low quality, watermark\"");
             sb.AppendLine("  (If only one CLIPTextEncode node exists, map only \"prompt\".)");
             sb.AppendLine();
-            sb.AppendLine("### KSampler / KSamplerAdvanced");
+            sb.AppendLine("### Sampler-like nodes (examples: KSampler, KSamplerAdvanced, custom samplers)");
             sb.AppendLine("  'steps'        → inputName: \"steps\",     type: \"int\",    example: 20");
             sb.AppendLine("  'cfg'          → inputName: \"cfg\",       type: \"float\",  example: 7.0");
             sb.AppendLine("  'seed'         → inputName: \"seed\",      type: \"int\",    example: 42");
@@ -199,40 +202,28 @@ public sealed class AiWorkflowClient(HttpClient httpClient, IOptions<WorkflowAiO
             sb.AppendLine("  'scheduler'    → inputName: \"scheduler\", type: \"string\", example: \"normal\"");
             sb.AppendLine("  'denoise'      → inputName: \"denoise\",   type: \"float\",  example: 1.0  (only if its value is a literal, not an array)");
             sb.AppendLine();
-            sb.AppendLine("### EmptyLatentImage / EmptySD3LatentImage / EmptyHunyuanLatentVideo / EmptyHunyuanLatentImage / EmptyVideoLatent");
+            sb.AppendLine("### Generic editable fields in ANY node class");
+            sb.AppendLine("  If a literal editable value exists (or resolves through Primitive/reference traversal), map it even if the class is not listed in this prompt.");
+            sb.AppendLine("  Keep semantic input names when meaning is clear from field name, class context, or node title.");
+            sb.AppendLine("  Typical fields to map when editable: width, height, steps, cfg, seed/noise_seed, fps, duration, frame count, sampler, scheduler, denoise, model/file names, prompts.");
+            sb.AppendLine();
             sb.AppendLine("  'width'      → inputName: \"width\",     type: \"int\", example: 512");
             sb.AppendLine("  'height'     → inputName: \"height\",    type: \"int\", example: 512");
             sb.AppendLine("  'batch_size' → inputName: \"batchSize\", type: \"int\", example: 1  (only if present)");
             sb.AppendLine("  'length'     → inputName: \"frameCount\", type: \"int\", example: 81  (only if the effective value resolves to a literal; otherwise skip)");
             sb.AppendLine();
-            sb.AppendLine("### CreateVideo / SaveVideo / Video workflows");
             sb.AppendLine("  'fps'            → inputName: \"fps\",            type: \"float\",  example: 16");
             sb.AppendLine("  'filename_prefix'→ inputName: \"filenamePrefix\", type: \"string\", example: \"video/ComfyUI\"");
             sb.AppendLine("  If fps is connected through a Primitive node, map to that Primitive node's literal 'value'.");
             sb.AppendLine();
-            sb.AppendLine("### PrimitiveInt / PrimitiveFloat / PrimitiveBoolean");
             sb.AppendLine("  Primitive nodes are often the real editable control in text-to-video workflows.");
             sb.AppendLine("  If a computation or switch node references Primitive values for steps, cfg, fps, duration, frame count, seed, width, or height, map the user-facing input to the Primitive node's 'value' field.");
             sb.AppendLine("  Use semantic names such as \"fps\", \"duration\", \"steps\", \"cfg\", \"seed\", \"width\", \"height\" when the title or downstream usage makes the meaning clear.");
             sb.AppendLine();
-            sb.AppendLine("### CheckpointLoaderSimple / CheckpointLoader");
-            sb.AppendLine("  'ckpt_name' → inputName: \"model\", type: \"string\", example: \"v1-5-pruned-emaonly.ckpt\"");
-            sb.AppendLine();
-            sb.AppendLine("### LoraLoader / LoraLoaderModelOnly");
             sb.AppendLine("  'lora_name'      → inputName: \"loraName\",     type: \"string\", example: \"my-lora.safetensors\"");
             sb.AppendLine("  'strength_model' → inputName: \"loraStrength\", type: \"float\",  example: 0.8");
             sb.AppendLine();
-            sb.AppendLine("### LoadImage / LoadImageMask");
             sb.AppendLine("  'image' → inputName: \"image\", type: \"image\", example: \"input.png\"");
-            sb.AppendLine();
-            sb.AppendLine("### VAELoader");
-            sb.AppendLine("  'vae_name' → inputName: \"vae\", type: \"string\", example: \"vae-ft-mse-840000-ema-pruned.ckpt\"");
-            sb.AppendLine();
-            sb.AppendLine("### UNETLoader / DiffusionModelLoader");
-            sb.AppendLine("  'unet_name' → inputName: \"unetModel\", type: \"string\", example: \"flux1-dev.safetensors\"");
-            sb.AppendLine();
-            sb.AppendLine("### CLIPLoader");
-            sb.AppendLine("  'clip_name' → inputName: \"clipModel\", type: \"string\", example: \"clip.safetensors\"");
             sb.AppendLine();
             sb.AppendLine("## STRICT RULES");
             sb.AppendLine("- SKIP raw array references themselves, but DO inspect them to find referenced Primitive literal values.");
@@ -245,6 +236,8 @@ public sealed class AiWorkflowClient(HttpClient httpClient, IOptions<WorkflowAiO
             sb.AppendLine("- exampleRequest.template must be exactly \"<name>:1.0\".");
             sb.AppendLine("- exampleRequest.inputs must include EVERY declared input with a value matching its type.");
             sb.AppendLine("- Allowed types: \"string\", \"int\", \"float\", \"bool\".");
+            sb.AppendLine("- Always prefer nodeId when available. nodeClass must be the exact class_type. If resolution could be ambiguous, also include nodeTitle from _meta.title as a fallback reference.");
+            sb.AppendLine("- Do not limit extraction to the example class sections; include editable fields from any class in this workflow.");
             sb.AppendLine("- Return ONLY the JSON object. No markdown. No ```json. No extra text.");
 
             if (!string.IsNullOrWhiteSpace(previousFailure))
@@ -332,6 +325,10 @@ public sealed class AiWorkflowClient(HttpClient httpClient, IOptions<WorkflowAiO
                 ? classEl.GetString()
                 : null;
 
+            var nodeTitle = map.TryGetProperty("nodeTitle", out var titleEl) && titleEl.ValueKind == JsonValueKind.String
+                ? titleEl.GetString()
+                : null;
+
             var nodeIndex = map.TryGetProperty("nodeIndex", out var idxEl) && idxEl.ValueKind == JsonValueKind.Number
                 ? idxEl.GetInt32()
                 : 0;
@@ -345,6 +342,7 @@ public sealed class AiWorkflowClient(HttpClient httpClient, IOptions<WorkflowAiO
             {
                 NodeId = nodeId,
                 NodeClass = nodeClass,
+                NodeTitle = nodeTitle,
                 NodeIndex = nodeIndex,
                 Field = field
             };
@@ -614,11 +612,54 @@ public sealed class AiWorkflowClient(HttpClient httpClient, IOptions<WorkflowAiO
             var index = mapping.NodeIndex;
             if (index < 0 || index >= matches.Count)
             {
+                // Some AI responses place _meta.title in nodeClass. Try title-based fallback.
+                var titleMatches = EnumerateWorkflowNodes(root)
+                    .Where(candidate =>
+                    {
+                        var title = GetNodeTitle(candidate);
+                        return !string.IsNullOrWhiteSpace(title)
+                            && string.Equals(title, mapping.NodeClass, StringComparison.OrdinalIgnoreCase);
+                    })
+                    .ToList();
+
+                if (index >= 0 && index < titleMatches.Count)
+                {
+                    node = titleMatches[index];
+                    return true;
+                }
+
+                if (string.IsNullOrWhiteSpace(mapping.NodeTitle))
+                {
+                    node = default;
+                    return false;
+                }
+            }
+            else
+            {
+                node = matches[index];
+                return true;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(mapping.NodeTitle))
+        {
+            var titleMatches = EnumerateWorkflowNodes(root)
+                .Where(candidate =>
+                {
+                    var title = GetNodeTitle(candidate);
+                    return !string.IsNullOrWhiteSpace(title)
+                        && string.Equals(title, mapping.NodeTitle, StringComparison.OrdinalIgnoreCase);
+                })
+                .ToList();
+
+            var index = mapping.NodeIndex;
+            if (index < 0 || index >= titleMatches.Count)
+            {
                 node = default;
                 return false;
             }
 
-            node = matches[index];
+            node = titleMatches[index];
             return true;
         }
 

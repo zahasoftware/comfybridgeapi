@@ -8,6 +8,8 @@ public sealed class WorkflowInputMapping
 
     public string? NodeClass { get; init; }
 
+    public string? NodeTitle { get; init; }
+
     public int NodeIndex { get; init; } = 0;
 
     public string? Field { get; init; }

@@ -127,22 +127,29 @@ public sealed class WorkflowInjectionService : IWorkflowInjectionService
             return;
         }
 
-        if (!string.IsNullOrWhiteSpace(mapping.NodeClass) && !string.IsNullOrWhiteSpace(mapping.Field))
-        {
-            SetByNodeClass(workflow, mapping.NodeClass!, mapping.NodeIndex, mapping.Field!, value);
-            return;
-        }
-
+        // Prefer nodeId because it is stable and unambiguous across repeated classes.
         if (!string.IsNullOrWhiteSpace(mapping.NodeId) && !string.IsNullOrWhiteSpace(mapping.Field))
         {
             SetByNodeId(workflow, mapping.NodeId!, mapping.Field!, value);
             return;
         }
 
-        throw new InputValidationException("Invalid template mapping. Either jsonPointer, nodeClass+field, or nodeId+field must be configured.");
+        if (!string.IsNullOrWhiteSpace(mapping.NodeClass) && !string.IsNullOrWhiteSpace(mapping.Field))
+        {
+            SetByNodeClass(workflow, mapping.NodeClass!, mapping.NodeTitle, mapping.NodeIndex, mapping.Field!, value);
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(mapping.NodeTitle) && !string.IsNullOrWhiteSpace(mapping.Field))
+        {
+            SetByNodeTitle(workflow, mapping.NodeTitle!, mapping.NodeIndex, mapping.Field!, value);
+            return;
+        }
+
+        throw new InputValidationException("Invalid template mapping. Either jsonPointer, nodeId+field, nodeClass+field, or nodeTitle+field must be configured.");
     }
 
-    private static void SetByNodeClass(JsonNode workflow, string nodeClass, int nodeIndex, string field, JsonNode? value)
+    private static void SetByNodeClass(JsonNode workflow, string nodeClass, string? nodeTitle, int nodeIndex, string field, JsonNode? value)
     {
         if (workflow is not JsonObject root)
         {
@@ -153,9 +160,40 @@ public sealed class WorkflowInjectionService : IWorkflowInjectionService
             .Where(node => string.Equals(node["class_type"]?.GetValue<string>(), nodeClass, StringComparison.OrdinalIgnoreCase))
             .ToList();
 
+        if (candidates.Count > nodeIndex)
+        {
+            SetNodeInputField(candidates[nodeIndex], field, value);
+            return;
+        }
+
+        var titleReference = string.IsNullOrWhiteSpace(nodeTitle) ? nodeClass : nodeTitle;
+        var titleCandidates = EnumerateWorkflowNodes(root)
+            .Where(node => string.Equals(GetNodeTitle(node), titleReference, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        if (titleCandidates.Count > nodeIndex)
+        {
+            SetNodeInputField(titleCandidates[nodeIndex], field, value);
+            return;
+        }
+
+        throw new InputValidationException($"Could not find node class '{nodeClass}' (or title '{titleReference}') at index {nodeIndex}.");
+    }
+
+    private static void SetByNodeTitle(JsonNode workflow, string nodeTitle, int nodeIndex, string field, JsonNode? value)
+    {
+        if (workflow is not JsonObject root)
+        {
+            throw new InputValidationException("Workflow root must be a JSON object.");
+        }
+
+        var candidates = EnumerateWorkflowNodes(root)
+            .Where(node => string.Equals(GetNodeTitle(node), nodeTitle, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
         if (candidates.Count <= nodeIndex)
         {
-            throw new InputValidationException($"Could not find node class '{nodeClass}' at index {nodeIndex}.");
+            throw new InputValidationException($"Could not find node title '{nodeTitle}' at index {nodeIndex}.");
         }
 
         SetNodeInputField(candidates[nodeIndex], field, value);
@@ -209,6 +247,16 @@ public sealed class WorkflowInjectionService : IWorkflowInjectionService
                 yield return nodeObject;
             }
         }
+    }
+
+    private static string? GetNodeTitle(JsonObject node)
+    {
+        if (node["_meta"] is not JsonObject meta)
+        {
+            return null;
+        }
+
+        return meta["title"]?.GetValue<string>();
     }
 
     private static void SetNodeInputField(JsonObject node, string field, JsonNode? value)

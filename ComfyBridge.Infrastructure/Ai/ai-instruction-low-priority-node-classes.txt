@@ -1,0 +1,19 @@
+Low-priority node classes for AI mapping instructions
+
+Goal
+- Keep these as secondary/context nodes during analysis.
+- Prioritize editable generation controls first (prompt, negativePrompt, width, height, steps, cfg, seed, fps, duration, model, image).
+
+Usually low-priority for direct user input mapping
+- SaveImage
+- SaveVideo
+- VAEDecode
+- ModelSamplingSD3
+- ComfyMathExpression
+- ComfySwitchNode
+- Sampler
+
+Notes
+- SaveImage/SaveVideo: filename_prefix can be mapped, but should not be the main output when richer controls exist.
+- ComfyMathExpression/ComfySwitchNode: prefer mapping upstream Primitive or literal source values.
+- Keep low-priority nodes for traversal/reference only; map direct user-facing controls when available.

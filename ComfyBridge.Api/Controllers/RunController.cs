@@ -136,14 +136,19 @@ public sealed class RunController(
             return ReadByJsonPointer(workflow, mapping.JsonPointer!);
         }
 
-        if (!string.IsNullOrWhiteSpace(mapping.NodeClass) && !string.IsNullOrWhiteSpace(mapping.Field))
-        {
-            return ReadByNodeClass(workflow, mapping.NodeClass!, mapping.NodeIndex, mapping.Field!);
-        }
-
         if (!string.IsNullOrWhiteSpace(mapping.NodeId) && !string.IsNullOrWhiteSpace(mapping.Field))
         {
             return ReadByNodeId(workflow, mapping.NodeId!, mapping.Field!);
+        }
+
+        if (!string.IsNullOrWhiteSpace(mapping.NodeClass) && !string.IsNullOrWhiteSpace(mapping.Field))
+        {
+            return ReadByNodeClass(workflow, mapping.NodeClass!, mapping.NodeTitle, mapping.NodeIndex, mapping.Field!);
+        }
+
+        if (!string.IsNullOrWhiteSpace(mapping.NodeTitle) && !string.IsNullOrWhiteSpace(mapping.Field))
+        {
+            return ReadByNodeTitle(workflow, mapping.NodeTitle!, mapping.NodeIndex, mapping.Field!);
         }
 
         return null;
@@ -179,7 +184,7 @@ public sealed class RunController(
         return current.DeepClone();
     }
 
-    private static JsonNode? ReadByNodeClass(JsonNode workflow, string nodeClass, int nodeIndex, string field)
+    private static JsonNode? ReadByNodeClass(JsonNode workflow, string nodeClass, string? nodeTitle, int nodeIndex, string field)
     {
         if (workflow is not JsonObject root)
         {
@@ -188,6 +193,35 @@ public sealed class RunController(
 
         var candidates = EnumerateWorkflowNodes(root)
             .Where(n => string.Equals(n["class_type"]?.GetValue<string>(), nodeClass, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        if (candidates.Count > nodeIndex)
+        {
+            return ReadNodeInputField(candidates[nodeIndex], field);
+        }
+
+        var titleReference = string.IsNullOrWhiteSpace(nodeTitle) ? nodeClass : nodeTitle;
+        var titleCandidates = EnumerateWorkflowNodes(root)
+            .Where(n => string.Equals(GetNodeTitle(n), titleReference, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        if (titleCandidates.Count <= nodeIndex)
+        {
+            return null;
+        }
+
+        return ReadNodeInputField(titleCandidates[nodeIndex], field);
+    }
+
+    private static JsonNode? ReadByNodeTitle(JsonNode workflow, string nodeTitle, int nodeIndex, string field)
+    {
+        if (workflow is not JsonObject root)
+        {
+            return null;
+        }
+
+        var candidates = EnumerateWorkflowNodes(root)
+            .Where(n => string.Equals(GetNodeTitle(n), nodeTitle, StringComparison.OrdinalIgnoreCase))
             .ToList();
 
         if (candidates.Count <= nodeIndex)
@@ -255,5 +289,15 @@ public sealed class RunController(
                 yield return nodeObject;
             }
         }
+    }
+
+    private static string? GetNodeTitle(JsonObject node)
+    {
+        if (node["_meta"] is not JsonObject meta)
+        {
+            return null;
+        }
+
+        return meta["title"]?.GetValue<string>();
     }
 }

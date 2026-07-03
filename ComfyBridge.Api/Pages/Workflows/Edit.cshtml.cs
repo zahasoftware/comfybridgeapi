@@ -73,6 +73,7 @@ public sealed class EditModel(
                 InputType = template.Inputs.TryGetValue(pair.Key, out var type) ? type : "string",
                 NodeId = pair.Value.NodeId,
                 NodeClass = pair.Value.NodeClass,
+                NodeTitle = pair.Value.NodeTitle,
                 NodeIndex = pair.Value.NodeIndex,
                 Field = pair.Value.Field
             })
@@ -104,6 +105,7 @@ public sealed class EditModel(
                     InputType = result.Template.Inputs.TryGetValue(pair.Key, out var type) ? type : "string",
                     NodeId = pair.Value.NodeId,
                     NodeClass = pair.Value.NodeClass,
+                    NodeTitle = pair.Value.NodeTitle,
                     NodeIndex = pair.Value.NodeIndex,
                     Field = pair.Value.Field
                 })
@@ -138,6 +140,7 @@ public sealed class EditModel(
                     InputType = result.Template.Inputs.TryGetValue(pair.Key, out var type) ? type : "string",
                     NodeId = pair.Value.NodeId,
                     NodeClass = pair.Value.NodeClass,
+                    NodeTitle = pair.Value.NodeTitle,
                     NodeIndex = pair.Value.NodeIndex,
                     Field = pair.Value.Field
                 })];
@@ -193,6 +196,8 @@ public sealed class EditModel(
 
         public string? NodeClass { get; init; }
 
+        public string? NodeTitle { get; init; }
+
         public int NodeIndex { get; init; }
 
         public string? Field { get; init; }
@@ -222,6 +227,7 @@ public sealed class EditModel(
             {
                 NodeId = item.NodeId,
                 NodeClass = item.NodeClass,
+                NodeTitle = item.NodeTitle,
                 NodeIndex = item.NodeIndex,
                 Field = item.Field
             };
@@ -319,6 +325,7 @@ public sealed class EditModel(
             {
                 ["nodeId"] = item.NodeId,
                 ["nodeClass"] = item.NodeClass,
+                ["nodeTitle"] = item.NodeTitle,
                 ["nodeIndex"] = item.NodeIndex,
                 ["field"] = item.Field
             };
