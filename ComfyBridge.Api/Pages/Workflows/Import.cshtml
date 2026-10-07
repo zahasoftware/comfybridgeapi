@@ -14,9 +14,20 @@
     .btn { border: 0; background: #0369a1; color: #fff; border-radius: 10px; padding: .6rem .9rem; cursor: pointer; }
     .muted { color: #6b7280; }
     .error { background: #fee2e2; color: #991b1b; padding: .6rem .8rem; border-radius: 10px; margin-bottom: .8rem; }
+    .loading-wrap { min-height: 180px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .7rem; color: #334155; }
+    .spinner { width: 2rem; height: 2rem; border-radius: 50%; border: 3px solid #cbd5e1; border-top-color: #0369a1; animation: spin 1s linear infinite; }
+    .hidden { display: none; }
+    @@keyframes spin {
+        to { transform: rotate(360deg); }
+    }
 </style>
 
-<div class="page-wrap">
+<div id="loadingIndicator" class="loading-wrap" role="status" aria-live="polite">
+    <div class="spinner" aria-hidden="true"></div>
+    <div>Loading workflow import page...</div>
+</div>
+
+<div id="importPageContent" class="page-wrap hidden">
     <div class="card">
         <h1>Import ComfyUI Workflow</h1>
         <p class="muted">Upload a JSON file or paste workflow JSON, then generate an editable template draft.</p>
@@ -26,7 +37,7 @@
             <div class="error">@Model.ErrorMessage</div>
         }
 
-        <form method="post" enctype="multipart/form-data" asp-page-handler="Analyze" novalidate>
+        <form id="importWorkflowForm" method="post" enctype="multipart/form-data" asp-page-handler="Analyze" novalidate>
             @Html.AntiForgeryToken()
             <div class="row">
                 <label asp-for="WorkflowFile">Workflow File (.json, max 1 MB)</label>
@@ -45,3 +56,25 @@
         </form>
     </div>
 </div>
+
+<script>
+    document.addEventListener("DOMContentLoaded", function () {
+        const loadingIndicator = document.getElementById("loadingIndicator");
+        const importPageContent = document.getElementById("importPageContent");
+        const importWorkflowForm = document.getElementById("importWorkflowForm");
+
+        loadingIndicator?.classList.add("hidden");
+        importPageContent?.classList.remove("hidden");
+
+        importWorkflowForm?.addEventListener("submit", function () {
+            if (loadingIndicator) {
+                const loadingText = loadingIndicator.querySelector("div:last-child");
+                if (loadingText) {
+                    loadingText.textContent = "Analyzing workflow...";
+                }
+                loadingIndicator.classList.remove("hidden");
+            }
+            importPageContent?.classList.add("hidden");
+        });
+    });
+</script>

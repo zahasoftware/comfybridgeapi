@@ -42,6 +42,7 @@
         <table>
             <thead>
                 <tr>
+                    <th>Category</th>
                     <th>Name</th>
                     <th>Version</th>
                     <th>Inputs</th>
@@ -52,6 +53,7 @@
             @foreach (var template in Model.Templates.OrderBy(t => t.Name).ThenByDescending(t => t.Version))
             {
                 <tr>
+                    <td>@template.Category</td>
                     <td>@template.Name</td>
                     <td>@template.Version</td>
                     <td>
