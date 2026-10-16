@@ -9,6 +9,19 @@ namespace ComfyBridge.Api.Controllers;
 [Route("api/v1/jobs")]
 public sealed class JobsController(IJobService jobService, IComfyClient comfyClient) : ControllerBase
 {
+    private static readonly Dictionary<string, string> MediaTypesByExtension = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [".mp4"] = "video/mp4",
+        [".webm"] = "video/webm",
+        [".mov"] = "video/quicktime",
+        [".mkv"] = "video/x-matroska",
+        [".gif"] = "image/gif",
+        [".mp3"] = "audio/mpeg",
+        [".wav"] = "audio/wav",
+        [".ogg"] = "audio/ogg",
+        [".m4a"] = "audio/mp4"
+    };
+
     [HttpGet("{jobId}")]
     [ProducesResponseType(typeof(JobResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<JobResponse>> GetJob([FromRoute] string jobId, CancellationToken cancellationToken)
@@ -54,6 +67,38 @@ public sealed class JobsController(IJobService jobService, IComfyClient comfyCli
         }
 
         var downloadedAsset = await comfyClient.DownloadAssetAsync(assetUrls[assetIndex], cancellationToken);
-        return File(downloadedAsset.Content, downloadedAsset.ContentType, downloadedAsset.FileName);
+
+        var inferredContentType = InferContentType(downloadedAsset.FileName, downloadedAsset.ContentType);
+        var isMediaStream = inferredContentType.StartsWith("video/", StringComparison.OrdinalIgnoreCase)
+            || inferredContentType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase);
+
+        if (isMediaStream)
+        {
+            // Browser media playback relies on byte-range requests for proper seek/audio behavior.
+            Response.Headers["X-Debug-Output-ContentType"] = inferredContentType;
+            Response.Headers["X-Debug-Output-FileName"] = downloadedAsset.FileName ?? string.Empty;
+            Response.Headers["Accept-Ranges"] = "bytes";
+
+            var mediaStream = new MemoryStream(downloadedAsset.Content, writable: false);
+            return File(mediaStream, inferredContentType, enableRangeProcessing: true);
+        }
+
+        return File(downloadedAsset.Content, inferredContentType, downloadedAsset.FileName);
+    }
+
+    private static string InferContentType(string? fileName, string? upstreamContentType)
+    {
+        if (!string.IsNullOrWhiteSpace(fileName))
+        {
+            var ext = Path.GetExtension(fileName);
+            if (!string.IsNullOrWhiteSpace(ext) && MediaTypesByExtension.TryGetValue(ext, out var mapped))
+            {
+                return mapped;
+            }
+        }
+
+        return string.IsNullOrWhiteSpace(upstreamContentType)
+            ? "application/octet-stream"
+            : upstreamContentType;
     }
 }

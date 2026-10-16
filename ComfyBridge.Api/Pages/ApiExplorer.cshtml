@@ -135,6 +135,7 @@ textarea.form-ctrl { resize: vertical; min-height: 52px; }
 .img-card { display: flex; flex-direction: column; gap: .25rem; max-width: 260px; }
 .img-card img { border-radius: 8px; max-width: 100%; border: 1px solid #e2e8f0; }
 .img-link { font-size: .73rem; color: #0284c7; word-break: break-all; }
+.debug-url { font-size: .7rem; color: #64748b; word-break: break-all; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 6px; padding: .25rem .35rem; }
 
 /* ── curl block ──────────────────────────────────── */
 details.curl { margin-top: .7rem; }
@@ -355,6 +356,54 @@ function esc(str) {
         .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+function getMediaInfoFromAssetUrl(assetUrl) {
+    try {
+        const parsed = new URL(assetUrl, window.location.origin);
+        const filename = (parsed.searchParams.get('filename') || '').toLowerCase();
+        if (filename.endsWith('.mp4')) return { isVideo: true, sourceType: 'video/mp4' };
+        if (filename.endsWith('.webm')) return { isVideo: true, sourceType: 'video/webm' };
+        if (filename.endsWith('.mov')) return { isVideo: true, sourceType: 'video/quicktime' };
+        if (filename.endsWith('.mkv')) return { isVideo: true, sourceType: 'video/x-matroska' };
+        return { isVideo: false, sourceType: '' };
+    } catch {
+        return { isVideo: false, sourceType: '' };
+    }
+}
+
+function choosePlaybackUrl(assetUrl, proxyUrl) {
+    try {
+        const parsed = new URL(assetUrl, window.location.origin);
+        // Avoid mixed-content blocking when API Explorer is served over HTTPS.
+        if (window.location.protocol === 'https:' && parsed.protocol === 'http:') {
+            return proxyUrl;
+        }
+
+        return parsed.href;
+    } catch {
+        return proxyUrl;
+    }
+}
+
+function initResultVideos(id) {
+    const container = document.getElementById('result-' + id);
+    if (!container) return;
+
+    container.querySelectorAll('video').forEach(video => {
+        video.defaultMuted = false;
+        video.muted = false;
+        video.volume = 1;
+        video.playsInline = true;
+
+        video.addEventListener('play', () => {
+            video.defaultMuted = false;
+            video.muted = false;
+            if (video.volume === 0) {
+                video.volume = 1;
+            }
+        });
+    });
+}
 
 function setResult(id, type, html) {
     const cls = type === 'ok' ? 'msg-ok' : type === 'error' ? 'msg-error' : 'msg-pending';
@@ -584,15 +633,19 @@ function renderDone(id, job) {
         for (let i = 0; i < job.assetUrls.length; i++) {
             const downloadUrl = `/api/v1/jobs/${encodedJobId}/outputs/${i}`;
             const s = esc(downloadUrl);
-                        const rawAssetUrl = String(job.assetUrls[i] || '').toLowerCase();
-                        const isVideo = rawAssetUrl.includes('filename=') && (rawAssetUrl.includes('.mp4') || rawAssetUrl.includes('.webm') || rawAssetUrl.includes('.mov') || rawAssetUrl.includes('.mkv') || rawAssetUrl.includes('.gif'));
+            const assetUrl = String(job.assetUrls[i] || '');
+            const mediaInfo = getMediaInfoFromAssetUrl(assetUrl);
+            const playbackUrl = esc(choosePlaybackUrl(assetUrl, downloadUrl));
+                 const debugSource = playbackUrl === s ? 'proxy' : 'direct';
             html += `<div class="img-card">
-                                             ${isVideo
-                                                ? `<video controls preload="metadata" style="border-radius:8px;max-width:100%;border:1px solid #e2e8f0;">
-                                                         <source src="${s}" />
-                                                     </video>`
-                                                : `<img src="${s}" alt="result"
-                                                         onerror="this.style.display='none'" />`}
+                       ${mediaInfo.isVideo
+                        ? `<video controls preload="metadata" playsinline style="border-radius:8px;max-width:100%;border:1px solid #e2e8f0;">
+                               <source src="${playbackUrl}" type="${mediaInfo.sourceType}" />
+                               <source src="${s}" type="${mediaInfo.sourceType}" />
+                          </video>
+                          <div class="debug-url"><strong>Playback URL (${debugSource}):</strong> ${playbackUrl}</div>`
+                        : `<img src="${s}" alt="result"
+                               onerror="this.style.display='none'" />`}
                        <a class="img-link" href="${s}" target="_blank">Download output #${i}</a>
                      </div>`;
         }
@@ -606,6 +659,7 @@ function renderDone(id, job) {
              </details>`;
 
     setResult(id, 'ok', html);
+    initResultVideos(id);
 }
 
 /* ── auto-open panel from ?template= query param ── */

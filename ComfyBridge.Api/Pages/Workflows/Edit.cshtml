@@ -10,7 +10,7 @@
     .card { background: #fff; border-radius: 12px; padding: 1rem; box-shadow: 0 10px 24px rgba(2,6,23,.08); margin-bottom: 1rem; }
     .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
     label { font-size: .9rem; font-weight: 600; display: block; margin-bottom: .25rem; }
-    input, textarea { width: 100%; border: 1px solid #cbd5e1; border-radius: 8px; padding: .55rem; box-sizing: border-box; }
+    input, textarea, select { width: 100%; border: 1px solid #cbd5e1; border-radius: 8px; padding: .55rem; box-sizing: border-box; }
     textarea { min-height: 300px; font-family: Consolas, monospace; font-size: .85rem; }
     table { width: 100%; border-collapse: collapse; }
     th, td { border-bottom: 1px solid #e5e7eb; padding: .45rem .4rem; text-align: left; vertical-align: middle; }
@@ -120,7 +120,14 @@
                                 <input type="hidden" name="Inputs.Index" value="@i" />
                                 <input asp-for="Inputs[i].InputName" />
                             </td>
-                            <td><input asp-for="Inputs[i].InputType" /></td>
+                            <td>
+                                <select asp-for="Inputs[i].InputType">
+                                    @foreach (var inputType in Model.AllowedInputTypesForUi)
+                                    {
+                                        <option value="@inputType">@inputType</option>
+                                    }
+                                </select>
+                            </td>
                             <td><input asp-for="Inputs[i].NodeId" /></td>
                             <td><input asp-for="Inputs[i].NodeClass" /></td>
                             <td><input asp-for="Inputs[i].NodeIndex" style="width:60px;" /></td>
@@ -141,6 +148,9 @@
         <div class="card">
             <h2>Workflow JSON</h2>
             <p style="font-size:.85rem;color:#6b7280;">Edit the raw workflow JSON below. Click <strong>Regenerate Mapping</strong> to re-detect inputs after changes.</p>
+            <div style="display:flex;justify-content:flex-end;margin-bottom:.5rem;">
+                <button type="button" class="btn btn-light btn-sm" onclick="downloadWorkflowJson()">Download JSON</button>
+            </div>
             <textarea asp-for="WorkflowJson" id="workflowJsonArea"></textarea>
         </div>
 
@@ -153,7 +163,18 @@
 </div>
 
 <script>
+    const allowedInputTypes = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.AllowedInputTypesForUi));
     let rowIndex = @Model.Inputs.Count;
+
+    function buildInputTypeOptions(selectedValue) {
+        const normalized = (selectedValue || '').toLowerCase();
+        return allowedInputTypes
+            .map(type => {
+                const selected = type === normalized ? 'selected' : '';
+                return `<option value="${type}" ${selected}>${type}</option>`;
+            })
+            .join('');
+    }
 
     function addRow() {
         const tbody = document.getElementById('mappingBody');
@@ -164,7 +185,11 @@
                 <input type="hidden" name="Inputs.Index" value="${i}" />
                 <input name="Inputs[${i}].InputName" value="" />
             </td>
-            <td><input name="Inputs[${i}].InputType" value="string" /></td>
+            <td>
+                <select name="Inputs[${i}].InputType">
+                    ${buildInputTypeOptions('string')}
+                </select>
+            </td>
             <td><input name="Inputs[${i}].NodeId" value="" /></td>
             <td><input name="Inputs[${i}].NodeClass" value="" /></td>
             <td><input name="Inputs[${i}].NodeIndex" value="0" style="width:60px;" /></td>
@@ -176,5 +201,30 @@
 
     function removeRow(btn) {
         btn.closest('tr').remove();
+    }
+
+    function downloadWorkflowJson() {
+        const workflowJsonArea = document.getElementById('workflowJsonArea');
+        if (!workflowJsonArea) {
+            return;
+        }
+
+        const content = workflowJsonArea.value ?? '';
+        const safeName = (document.getElementById('Name')?.value || 'workflow')
+            .trim()
+            .replace(/[^a-zA-Z0-9-_]+/g, '-')
+            .replace(/-+/g, '-')
+            .replace(/^-|-$/g, '')
+            .toLowerCase() || 'workflow';
+
+        const blob = new Blob([content], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${safeName}.json`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
     }
 </script>

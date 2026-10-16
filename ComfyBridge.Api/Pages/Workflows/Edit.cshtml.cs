@@ -13,6 +13,20 @@ public sealed class EditModel(
     IWorkflowAnalyzer analyzer) : PageModel
 {
     private static readonly JsonSerializerOptions PrettyJsonOptions = new() { WriteIndented = true };
+    private static readonly string[] AllowedInputTypes =
+    [
+        "string",
+        "image",
+        "file",
+        "int",
+        "integer",
+        "float",
+        "double",
+        "number",
+        "bool",
+        "boolean"
+    ];
+    private static readonly HashSet<string> AllowedInputTypeSet = new(AllowedInputTypes, StringComparer.OrdinalIgnoreCase);
 
     [BindProperty]
     public string Name { get; set; } = string.Empty;
@@ -31,6 +45,8 @@ public sealed class EditModel(
 
     [BindProperty]
     public List<EditableInput> Inputs { get; set; } = [];
+
+    public IReadOnlyCollection<string> AllowedInputTypesForUi => AllowedInputTypes;
 
     public IReadOnlyCollection<string> DetectedNodeTypes { get; private set; } = [];
 
@@ -222,7 +238,8 @@ public sealed class EditModel(
                 continue;
             }
 
-            inputs[item.InputName] = string.IsNullOrWhiteSpace(item.InputType) ? "string" : item.InputType;
+            var normalizedInputType = NormalizeAndValidateInputType(item.InputName, item.InputType);
+            inputs[item.InputName] = normalizedInputType;
             mapping[item.InputName] = new WorkflowInputMapping
             {
                 NodeId = item.NodeId,
@@ -320,7 +337,10 @@ public sealed class EditModel(
 
         foreach (var item in Inputs.Where(item => !string.IsNullOrWhiteSpace(item.InputName)))
         {
-            inputs[item.InputName] = string.IsNullOrWhiteSpace(item.InputType) ? "string" : item.InputType;
+            var normalizedInputType = string.IsNullOrWhiteSpace(item.InputType)
+                ? "string"
+                : item.InputType.Trim().ToLowerInvariant();
+            inputs[item.InputName] = normalizedInputType;
             mapping[item.InputName] = new JsonObject
             {
                 ["nodeId"] = item.NodeId,
@@ -362,5 +382,20 @@ public sealed class EditModel(
             .ToArray();
 
         return values!;
+    }
+
+    private static string NormalizeAndValidateInputType(string inputName, string? inputType)
+    {
+        var normalizedInputType = string.IsNullOrWhiteSpace(inputType)
+            ? "string"
+            : inputType.Trim().ToLowerInvariant();
+
+        if (!AllowedInputTypeSet.Contains(normalizedInputType))
+        {
+            var allowed = string.Join(", ", AllowedInputTypes);
+            throw new InputValidationException($"Input '{inputName}' has invalid type '{inputType}'. Allowed types: {allowed}.");
+        }
+
+        return normalizedInputType;
     }
 }
