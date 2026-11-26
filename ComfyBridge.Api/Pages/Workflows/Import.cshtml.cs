@@ -1,6 +1,8 @@
 using System.Text;
 using System.Text.Json;
 using ComfyBridge.Application.Contracts;
+using ComfyBridge.Application.Models;
+using ComfyBridge.Application.Services;
 using ComfyBridge.Domain.Exceptions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -13,6 +15,9 @@ public sealed class ImportModel(IWorkflowAnalyzer analyzer, IWorkflowDraftStore 
 
     [BindProperty]
     public IFormFile? WorkflowFile { get; set; }
+
+    [BindProperty]
+    public string? TemplateName { get; set; }
 
     [BindProperty]
     public string? WorkflowJson { get; set; }
@@ -57,9 +62,16 @@ public sealed class ImportModel(IWorkflowAnalyzer analyzer, IWorkflowDraftStore 
 
         try
         {
-            var result = await analyzer.AnalyzeAsync(payload, cancellationToken);
+            var preferredName = !string.IsNullOrWhiteSpace(TemplateName)
+                ? WorkflowAnalyzerService.ExtractTemplateNameFromFileName(TemplateName)
+                : (WorkflowFile is not null && !string.IsNullOrWhiteSpace(WorkflowFile.FileName)
+                    ? WorkflowAnalyzerService.ExtractTemplateNameFromFileName(WorkflowFile.FileName)
+                    : null);
+
+            var result = await analyzer.AnalyzeAsync(payload, cancellationToken, preferredName);
             var draftId = draftStore.SaveDraft(result);
-            logger.LogInformation("[IMPORT] Successfully analyzed workflow. Generated {InputCount} inputs, {MappingCount} mappings. Draft ID: {DraftId}",
+            logger.LogInformation("[IMPORT] Successfully analyzed workflow '{TemplateName}'. Generated {InputCount} inputs, {MappingCount} mappings. Draft ID: {DraftId}",
+                result.Template.Name,
                 result.Template.Inputs.Count,
                 result.Template.Mapping.Count,
                 draftId);

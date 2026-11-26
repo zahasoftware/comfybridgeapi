@@ -1,6 +1,7 @@
 ﻿using System.Text.Json;
 using System.Text.Json.Nodes;
 using ComfyBridge.Application.Contracts;
+using ComfyBridge.Application.Services;
 using ComfyBridge.Domain.Models;
 using ComfyBridge.Infrastructure.Options;
 using Microsoft.Extensions.Options;
@@ -50,7 +51,7 @@ public sealed class FileTemplateRepository(IOptions<TemplateStorageOptions> opti
             var template = await ReadTemplateFileAsync(file, cancellationToken);
             if (template is not null)
             {
-                templates.Add(template);
+                templates.Add(EnsureDescription(template));
             }
         }
 
@@ -74,9 +75,11 @@ public sealed class FileTemplateRepository(IOptions<TemplateStorageOptions> opti
                             Name = template.Name,
                             Version = template.Version,
                             Category = template.Category,
+                            Description = template.Description,
                             Inputs = template.Inputs,
                             Mapping = template.Mapping,
                             ExampleRequest = template.ExampleRequest,
+                            Enabled = template.Enabled,
                             Workflow = workflowNode
                         };
                     }
@@ -95,26 +98,29 @@ public sealed class FileTemplateRepository(IOptions<TemplateStorageOptions> opti
                             Name = template.Name,
                             Version = template.Version,
                             Category = template.Category,
+                            Description = !string.IsNullOrWhiteSpace(dto.Description) ? dto.Description : template.Description,
                             Inputs = dto.Inputs,
                             Mapping = dto.Mapping,
                             ExampleRequest = template.ExampleRequest,
+                            Enabled = template.Enabled,
                             Workflow = template.Workflow
                         };
                     }
                 }
 
-                templates.Add(template);
+                templates.Add(EnsureDescription(template));
             }
         }
 
         return templates;
     }
 
-    public async Task<WorkflowTemplate?> GetTemplateAsync(string name, string? version, CancellationToken cancellationToken)
+    public async Task<WorkflowTemplate?> GetTemplateAsync(string name, string? version, CancellationToken cancellationToken, bool includeDisabled = false)
     {
         var templates = await GetAllTemplatesAsync(cancellationToken);
 
         var candidates = templates
+            .Where(t => includeDisabled || t.Enabled)
             .Where(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
 
         if (!string.IsNullOrWhiteSpace(version))
@@ -149,7 +155,12 @@ public sealed class FileTemplateRepository(IOptions<TemplateStorageOptions> opti
         var workflowJson = template.Workflow.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
         await File.WriteAllTextAsync(workflowPath, workflowJson, cancellationToken);
 
-        var mappingDto = new MappingFileDto { Inputs = template.Inputs, Mapping = template.Mapping };
+        var mappingDto = new MappingFileDto
+        {
+            Description = template.Description,
+            Inputs = template.Inputs,
+            Mapping = template.Mapping
+        };
         await using (var stream = File.Create(mappingPath))
         {
             await JsonSerializer.SerializeAsync(stream, mappingDto, PrettyJsonOptions, cancellationToken);
@@ -290,7 +301,42 @@ public sealed class FileTemplateRepository(IOptions<TemplateStorageOptions> opti
 
     private sealed class MappingFileDto
     {
+        public string? Description { get; init; }
         public Dictionary<string, string> Inputs { get; init; } = [];
         public Dictionary<string, WorkflowInputMapping> Mapping { get; init; } = [];
+    }
+
+    private static WorkflowTemplate EnsureDescription(WorkflowTemplate template)
+    {
+        if (!string.IsNullOrWhiteSpace(template.Description))
+        {
+            return template;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(template.Workflow.ToJsonString());
+            var description = WorkflowAnalyzerService.BuildDescription(doc.RootElement, template.Inputs);
+            var category = string.IsNullOrWhiteSpace(template.Category)
+                ? WorkflowAnalyzerService.InferCategory(doc.RootElement, template.Inputs)
+                : template.Category;
+
+            return new WorkflowTemplate
+            {
+                Name = template.Name,
+                Version = template.Version,
+                Category = category,
+                Description = description,
+                Inputs = template.Inputs,
+                Mapping = template.Mapping,
+                ExampleRequest = template.ExampleRequest,
+                Enabled = template.Enabled,
+                Workflow = template.Workflow
+            };
+        }
+        catch
+        {
+            return template;
+        }
     }
 }

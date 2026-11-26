@@ -1,6 +1,7 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Nodes;
 using ComfyBridge.Application.Contracts;
+using ComfyBridge.Application.Services;
 using ComfyBridge.Domain.Exceptions;
 using ComfyBridge.Domain.Models;
 using Microsoft.AspNetCore.Mvc;
@@ -35,7 +36,13 @@ public sealed class EditModel(
     public string Version { get; set; } = "1.0";
 
     [BindProperty]
-    public string Category { get; set; } = string.Empty;
+    public string? Category { get; set; } = string.Empty;
+
+    [BindProperty]
+    public string? Description { get; set; } = string.Empty;
+
+    [BindProperty]
+    public bool Enabled { get; set; } = true;
 
     [BindProperty]
     public string WorkflowJson { get; set; } = string.Empty;
@@ -69,7 +76,7 @@ public sealed class EditModel(
         WorkflowTemplate template;
         try
         {
-            template = await templateService.GetTemplateAsync(split[0], split[1], cancellationToken);
+            template = await templateService.GetTemplateAsync(split[0], split[1], cancellationToken, includeDisabled: true);
         }
         catch (Exception)
         {
@@ -80,7 +87,11 @@ public sealed class EditModel(
         Name = template.Name;
         Version = template.Version;
         Category = template.Category;
+        Enabled = template.Enabled;
         WorkflowJson = template.Workflow.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+        Description = !string.IsNullOrWhiteSpace(template.Description)
+            ? template.Description
+            : BuildDescriptionFromJson(WorkflowJson, template.Inputs);
         DetectedNodeTypes = ExtractNodeTypes(template.Workflow);
         Inputs = template.Mapping
             .Select(pair => new EditableInput
@@ -109,10 +120,15 @@ public sealed class EditModel(
 
         try
         {
-            var result = await analyzer.AnalyzeAsync(WorkflowJson, cancellationToken);
+            var result = await analyzer.AnalyzeAsync(WorkflowJson, cancellationToken, Name);
 
             var workflowNode = JsonNode.Parse(WorkflowJson)!;
             DetectedNodeTypes = ExtractNodeTypes(workflowNode);
+            if (string.IsNullOrWhiteSpace(Category))
+            {
+                Category = result.Template.Category;
+            }
+            Description = result.Template.Description;
 
             Inputs = result.Template.Mapping
                 .Select(pair => new EditableInput
@@ -148,7 +164,12 @@ public sealed class EditModel(
 
         try
         {
-            var result = await analyzer.AnalyzeAsync(WorkflowJson, cancellationToken);
+            var result = await analyzer.AnalyzeAsync(WorkflowJson, cancellationToken, Name);
+            if (string.IsNullOrWhiteSpace(Category))
+            {
+                Category = result.Template.Category;
+            }
+            Description = result.Template.Description;
             Inputs = [.. result.Template.Mapping
                 .Select(pair => new EditableInput
                 {
@@ -250,11 +271,17 @@ public sealed class EditModel(
             };
         }
 
+        var resolvedDescription = string.IsNullOrWhiteSpace(Description)
+            ? WorkflowAnalyzerService.BuildDescription(doc.RootElement, inputs)
+            : Description.Trim();
+
         return new WorkflowTemplate
         {
             Name = Name,
             Version = Version,
-            Category = Category,
+            Category = Category ?? string.Empty,
+            Description = resolvedDescription,
+            Enabled = Enabled,
             Workflow = workflowNode,
             Inputs = inputs,
             Mapping = mapping
@@ -272,7 +299,7 @@ public sealed class EditModel(
         {
             try
             {
-                _ = await templateService.GetTemplateAsync(template.Name, template.Version, cancellationToken);
+                _ = await templateService.GetTemplateAsync(template.Name, template.Version, cancellationToken, includeDisabled: true);
                 throw new InputValidationException($"Template '{template.Name}:{template.Version}' already exists.");
             }
             catch (TemplateNotFoundException)
@@ -353,6 +380,7 @@ public sealed class EditModel(
 
         MappingJson = new JsonObject
         {
+            ["description"] = Description ?? string.Empty,
             ["inputs"] = inputs,
             ["mapping"] = mapping
         }.ToJsonString(PrettyJsonOptions);
@@ -397,5 +425,18 @@ public sealed class EditModel(
         }
 
         return normalizedInputType;
+    }
+
+    private static string BuildDescriptionFromJson(string workflowJson, IReadOnlyDictionary<string, string> inputs)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(workflowJson);
+            return WorkflowAnalyzerService.BuildDescription(doc.RootElement, inputs);
+        }
+        catch
+        {
+            return string.Empty;
+        }
     }
 }

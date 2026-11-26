@@ -4,5 +4,8 @@ namespace ComfyBridge.Application.Contracts;
 
 public interface IWorkflowAnalyzer
 {
-    Task<WorkflowAnalysisResult> AnalyzeAsync(string workflowJson, CancellationToken cancellationToken);
+    Task<WorkflowAnalysisResult> AnalyzeAsync(
+        string workflowJson,
+        CancellationToken cancellationToken,
+        string? preferredName = null);
 }

@@ -203,6 +203,10 @@ details.curl pre { background: #0f172a; color: #e2e8f0; border-radius: 10px;
                     <button class="btn btn-ghost" onclick="togglePanel(@id,this)">Test ▾</button>
                 </div>
             </div>
+            @if (!string.IsNullOrWhiteSpace(template.Description))
+            {
+                <p style="color:#475569;font-size:.86rem;margin-bottom:.75rem;">@template.Description</p>
+            }
 
             <!-- Route -->
             <div class="route-bar">

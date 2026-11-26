@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ComfyBridge.Application.Contracts;
@@ -9,7 +10,10 @@ namespace ComfyBridge.Application.Services;
 
 public sealed class WorkflowAnalyzerService(IAiClient aiClient) : IWorkflowAnalyzer
 {
-    public async Task<WorkflowAnalysisResult> AnalyzeAsync(string workflowJson, CancellationToken cancellationToken)
+    public async Task<WorkflowAnalysisResult> AnalyzeAsync(
+        string workflowJson,
+        CancellationToken cancellationToken,
+        string? preferredName = null)
     {
         if (string.IsNullOrWhiteSpace(workflowJson))
         {
@@ -45,16 +49,45 @@ public sealed class WorkflowAnalyzerService(IAiClient aiClient) : IWorkflowAnaly
         catch (Exception ex)
         {
             notes.Add($"AI mapping failed: {ex.Message}. No mapping applied.");
+            var emptyInputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var inferredCategory = InferCategory(root, emptyInputs);
+            var fallbackDescription = BuildDescription(root, emptyInputs);
             var emptyExample = new JsonObject { ["template"] = "workflow:1.0", ["inputs"] = new JsonObject() };
             template = new TemplateDefinition
             {
                 Name = "workflow",
                 Version = "1.0",
-                Inputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+                Category = inferredCategory,
+                Description = fallbackDescription,
+                Inputs = emptyInputs,
                 Mapping = new Dictionary<string, WorkflowInputMapping>(StringComparer.OrdinalIgnoreCase),
                 ExampleRequest = emptyExample
             };
         }
+
+        var resolvedName = !string.IsNullOrWhiteSpace(preferredName)
+            ? ExtractTemplateNameFromFileName(preferredName)
+            : template.Name;
+
+        var resolvedVersion = string.IsNullOrWhiteSpace(template.Version) ? "1.0" : template.Version;
+        var resolvedCategory = string.IsNullOrWhiteSpace(template.Category)
+            ? InferCategory(root, template.Inputs)
+            : template.Category;
+        var resolvedDescription = BuildDescription(root, template.Inputs);
+
+        var exampleRequest = (JsonObject)template.ExampleRequest.DeepClone();
+        exampleRequest["template"] = $"{resolvedName}:{resolvedVersion}";
+
+        template = new TemplateDefinition
+        {
+            Name = resolvedName,
+            Version = resolvedVersion,
+            Category = resolvedCategory,
+            Description = resolvedDescription,
+            Inputs = template.Inputs,
+            Mapping = template.Mapping,
+            ExampleRequest = exampleRequest
+        };
 
         notes.AddRange(detectedNodeTypes
             .OrderBy(t => t, StringComparer.OrdinalIgnoreCase)
@@ -67,23 +100,324 @@ public sealed class WorkflowAnalyzerService(IAiClient aiClient) : IWorkflowAnaly
             ExampleRequest = (JsonObject)template.ExampleRequest.DeepClone(),
             DetectedNodeTypes = detectedNodeTypes.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToArray(),
             Notes = notes
-            };
+        };
     }
 
-        private static HashSet<string> DetectNodeTypes(JsonElement root)
+    public static string ExtractTemplateNameFromFileName(string fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName))
         {
-            var nodeTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var property in root.EnumerateObject())
+            return "workflow";
+        }
+
+        var normalizedPath = fileName.Trim().Replace('\\', '/');
+        var justFileName = Path.GetFileName(normalizedPath);
+        if (justFileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            justFileName = justFileName[..^5];
+        }
+
+        var invalid = Path.GetInvalidFileNameChars();
+        var cleaned = new string(justFileName
+            .Where(ch => !invalid.Contains(ch) && ch != ':')
+            .ToArray())
+            .Trim();
+
+        return string.IsNullOrWhiteSpace(cleaned) ? "workflow" : cleaned;
+    }
+
+    public static string InferCategory(JsonElement root, IReadOnlyDictionary<string, string>? inputs = null)
+    {
+        var classTypes = DetectNodeTypes(root);
+        var hasVideo = classTypes.Any(c =>
+            c.Contains("Video", StringComparison.OrdinalIgnoreCase) ||
+            c.Contains("I2V", StringComparison.OrdinalIgnoreCase) ||
+            c.Contains("T2V", StringComparison.OrdinalIgnoreCase) ||
+            c.Contains("AnimateDiff", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(c, "SaveAnimatedWEBP", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(c, "SaveAnimatedPNG", StringComparison.OrdinalIgnoreCase));
+
+        var hasImageInput = classTypes.Any(c =>
+                string.Equals(c, "LoadImage", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(c, "LoadImageMask", StringComparison.OrdinalIgnoreCase) ||
+                c.Contains("ImageToVideo", StringComparison.OrdinalIgnoreCase) ||
+                c.Contains("I2V", StringComparison.OrdinalIgnoreCase))
+            || (inputs is not null && inputs.Any(kv =>
+                string.Equals(kv.Key, "image", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(kv.Value, "image", StringComparison.OrdinalIgnoreCase)));
+
+        if (hasVideo)
+        {
+            return hasImageInput ? "image2video" : "text2video";
+        }
+
+        var hasInpaint = classTypes.Any(c =>
+            c.Contains("Inpaint", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(c, "SetLatentNoiseMask", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(c, "LoadImageMask", StringComparison.OrdinalIgnoreCase));
+
+        if (hasInpaint)
+        {
+            return "inpainting";
+        }
+
+        var hasUpscale = classTypes.Any(c =>
+            c.Contains("Upscale", StringComparison.OrdinalIgnoreCase));
+
+        if (hasUpscale)
+        {
+            return "upscale";
+        }
+
+        if (hasImageInput)
+        {
+            return "image2image";
+        }
+
+        var hasImageGen = classTypes.Any(c =>
+            string.Equals(c, "CLIPTextEncode", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(c, "SaveImage", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(c, "PreviewImage", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(c, "EmptyLatentImage", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(c, "EmptySD3LatentImage", StringComparison.OrdinalIgnoreCase) ||
+            c.Contains("KSampler", StringComparison.OrdinalIgnoreCase));
+
+        return hasImageGen ? "text2image" : "general";
+    }
+
+    public static string BuildDescription(JsonElement root, IReadOnlyDictionary<string, string>? inputs = null)
+    {
+        var category = InferCategory(root, inputs);
+        var purpose = category switch
+        {
+            "image2video" => "Image-to-video (I2V) workflow that generates video from an input image and text prompts",
+            "text2video" => "Text-to-video (T2V) workflow that generates video from text prompts",
+            "inpainting" => "Inpainting workflow that edits or regenerates masked regions of an input image",
+            "upscale" => "Upscaling workflow that enhances image resolution and detail",
+            "image2image" => "Image-to-image (I2I) workflow that transforms an input image guided by text prompts",
+            "text2image" => "Text-to-image (T2I) workflow that generates images from text prompts",
+            _ => "ComfyUI generation workflow"
+        };
+
+        var models = new List<string>();
+        var loras = new List<string>();
+        int? width = null;
+        int? height = null;
+        int? steps = null;
+        double? cfg = null;
+        double? fps = null;
+        double? duration = null;
+        int? frameCount = null;
+        string? sampler = null;
+        string? scheduler = null;
+
+        foreach (var node in EnumerateNodes(root))
+        {
+            var classType = node.TryGetProperty("class_type", out var ct) && ct.ValueKind == JsonValueKind.String
+                ? ct.GetString() ?? string.Empty
+                : string.Empty;
+
+            if (!node.TryGetProperty("inputs", out var nodeInputs) || nodeInputs.ValueKind != JsonValueKind.Object)
             {
-                if (property.Value.ValueKind != JsonValueKind.Object)
-                    continue;
-                if (property.Value.TryGetProperty("class_type", out var ct) && ct.ValueKind == JsonValueKind.String)
+                continue;
+            }
+
+            AddDistinctString(nodeInputs, "ckpt_name", models);
+            AddDistinctString(nodeInputs, "unet_name", models);
+            AddDistinctString(nodeInputs, "diffusion_model", models);
+            AddDistinctString(nodeInputs, "model_name", models);
+            AddDistinctString(nodeInputs, "lora_name", loras);
+
+            width ??= TryReadInt(nodeInputs, "width");
+            height ??= TryReadInt(nodeInputs, "height");
+            steps ??= TryReadInt(nodeInputs, "steps");
+            cfg ??= TryReadDouble(nodeInputs, "cfg");
+            fps ??= TryReadDouble(nodeInputs, "fps") ?? TryReadDouble(nodeInputs, "frame_rate");
+            frameCount ??= TryReadInt(nodeInputs, "length") ?? TryReadInt(nodeInputs, "frame_count");
+            sampler ??= TryReadString(nodeInputs, "sampler_name");
+            scheduler ??= TryReadString(nodeInputs, "scheduler");
+
+            if (string.Equals(classType, "PrimitiveInt", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(classType, "PrimitiveFloat", StringComparison.OrdinalIgnoreCase))
+            {
+                var title = GetNodeTitle(node)?.ToLowerInvariant() ?? string.Empty;
+                if (title.Contains("steps", StringComparison.Ordinal))
                 {
-                    var value = ct.GetString();
-                    if (!string.IsNullOrWhiteSpace(value))
-                        nodeTypes.Add(value);
+                    steps ??= TryReadInt(nodeInputs, "value");
+                }
+                else if (title.Contains("cfg", StringComparison.Ordinal))
+                {
+                    cfg ??= TryReadDouble(nodeInputs, "value");
+                }
+                else if (title.Contains("fps", StringComparison.Ordinal))
+                {
+                    fps ??= TryReadDouble(nodeInputs, "value");
+                }
+                else if (title.Contains("duration", StringComparison.Ordinal))
+                {
+                    duration ??= TryReadDouble(nodeInputs, "value");
+                }
+                else if (title.Contains("frame", StringComparison.Ordinal) || title.Contains("length", StringComparison.Ordinal))
+                {
+                    frameCount ??= TryReadInt(nodeInputs, "value");
+                }
+                else if (title.Contains("width", StringComparison.Ordinal))
+                {
+                    width ??= TryReadInt(nodeInputs, "value");
+                }
+                else if (title.Contains("height", StringComparison.Ordinal))
+                {
+                    height ??= TryReadInt(nodeInputs, "value");
                 }
             }
-            return nodeTypes;
         }
+
+        var parts = new List<string> { $"{purpose}." };
+
+        if (models.Count > 0 || loras.Count > 0)
+        {
+            var modelClause = new List<string>();
+            if (models.Count > 0)
+            {
+                modelClause.Add($"model(s): {string.Join(", ", models)}");
+            }
+
+            if (loras.Count > 0)
+            {
+                modelClause.Add($"LoRA(s): {string.Join(", ", loras)}");
+            }
+
+            parts.Add($"Uses {string.Join("; ", modelClause)}.");
+        }
+
+        var defaults = new List<string>();
+        if (width.HasValue && height.HasValue)
+        {
+            defaults.Add($"{width.Value}x{height.Value}");
+        }
+
+        if (steps.HasValue)
+        {
+            defaults.Add($"{steps.Value} steps");
+        }
+
+        if (cfg.HasValue)
+        {
+            defaults.Add(string.Create(CultureInfo.InvariantCulture, $"CFG {cfg.Value:0.##}"));
+        }
+
+        if (!string.IsNullOrWhiteSpace(sampler))
+        {
+            defaults.Add(!string.IsNullOrWhiteSpace(scheduler) ? $"{sampler}/{scheduler}" : sampler);
+        }
+
+        if (fps.HasValue)
+        {
+            defaults.Add(string.Create(CultureInfo.InvariantCulture, $"{fps.Value:0.##} fps"));
+        }
+
+        if (duration.HasValue)
+        {
+            defaults.Add(string.Create(CultureInfo.InvariantCulture, $"{duration.Value:0.##}s duration"));
+        }
+        else if (frameCount.HasValue)
+        {
+            defaults.Add($"{frameCount.Value} frames");
+        }
+
+        return string.Join(" ", parts);
+    }
+
+    private static IEnumerable<JsonElement> EnumerateNodes(JsonElement root)
+    {
+        foreach (var property in root.EnumerateObject())
+        {
+            if (property.Value.ValueKind == JsonValueKind.Object)
+            {
+                yield return property.Value;
+            }
+        }
+
+        if (root.TryGetProperty("nodes", out var nodes) && nodes.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var node in nodes.EnumerateArray())
+            {
+                if (node.ValueKind == JsonValueKind.Object)
+                {
+                    yield return node;
+                }
+            }
+        }
+    }
+
+    private static void AddDistinctString(JsonElement nodeInputs, string fieldName, List<string> target)
+    {
+        var value = TryReadString(nodeInputs, fieldName);
+        if (!string.IsNullOrWhiteSpace(value) && !target.Contains(value, StringComparer.OrdinalIgnoreCase))
+        {
+            target.Add(value);
+        }
+    }
+
+    private static string? TryReadString(JsonElement nodeInputs, string fieldName)
+    {
+        if (nodeInputs.TryGetProperty(fieldName, out var el) && el.ValueKind == JsonValueKind.String)
+        {
+            var val = el.GetString()?.Trim();
+            return string.IsNullOrWhiteSpace(val) ? null : val;
+        }
+
+        return null;
+    }
+
+    private static int? TryReadInt(JsonElement nodeInputs, string fieldName)
+    {
+        if (nodeInputs.TryGetProperty(fieldName, out var el) && el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out var val))
+        {
+            return val;
+        }
+
+        return null;
+    }
+
+    private static double? TryReadDouble(JsonElement nodeInputs, string fieldName)
+    {
+        if (nodeInputs.TryGetProperty(fieldName, out var el) && el.ValueKind == JsonValueKind.Number && el.TryGetDouble(out var val))
+        {
+            return val;
+        }
+
+        return null;
+    }
+
+    private static string? GetNodeTitle(JsonElement node)
+    {
+        if (node.TryGetProperty("_meta", out var meta) &&
+            meta.ValueKind == JsonValueKind.Object &&
+            meta.TryGetProperty("title", out var title) &&
+            title.ValueKind == JsonValueKind.String)
+        {
+            return title.GetString();
+        }
+
+        return null;
+    }
+
+    private static HashSet<string> DetectNodeTypes(JsonElement root)
+    {
+        var nodeTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var node in EnumerateNodes(root))
+        {
+            if (node.TryGetProperty("class_type", out var ct) && ct.ValueKind == JsonValueKind.String)
+            {
+                var value = ct.GetString();
+                if (!string.IsNullOrWhiteSpace(value))
+                {
+                    nodeTypes.Add(value);
+                }
+            }
+        }
+
+        return nodeTypes;
+    }
 }

@@ -17,6 +17,12 @@
     .btn-ghost { background: #e2e8f0; color: #0f172a; }
     .btn-danger { background: #dc2626; color: #fff; }
     .badge { display: inline-block; margin: 0 .2rem .2rem 0; background: #ecfeff; color: #155e75; padding: .15rem .45rem; border-radius: 999px; font-size: .78rem; }
+    .filter-row th { padding-top: .25rem; font-weight: 400; }
+    .filter-row input { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 8px; padding: .4rem .5rem; font: inherit; }
+    .ac-wrap { position: relative; }
+    .ac-list { position: absolute; z-index: 10; left: 0; right: 0; top: 100%; margin: .2rem 0 0; padding: .25rem 0; list-style: none; max-height: 220px; overflow-y: auto; min-width: 160px; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; box-shadow: 0 8px 24px rgba(15,23,42,.15); font-weight: 400; }
+    .ac-list li { padding: .35rem .6rem; cursor: pointer; font-size: .9rem; }
+    .ac-list li:hover, .ac-list li.active { background: #e0f2fe; }
 </style>
 
 <div class="card row">
@@ -39,7 +45,7 @@
     }
     else
     {
-        <table>
+        <table id="templatesTable">
             <thead>
                 <tr>
                     <th>Category</th>
@@ -48,14 +54,20 @@
                     <th>Inputs</th>
                     <th>Actions</th>
                 </tr>
+                <tr class="filter-row">
+                    <th><input type="text" data-col="0" placeholder="Filter..." aria-label="Filter by category" /></th>
+                    <th><input type="text" data-col="1" placeholder="Filter..." aria-label="Filter by name" /></th>
+                    <th><input type="text" data-col="2" placeholder="Filter..." aria-label="Filter by version" /></th>
+                    <th><input type="text" data-col="3" placeholder="Filter..." aria-label="Filter by inputs" /></th>
+                    <th><button type="button" class="btn btn-ghost" id="clearFilters">Clear</button></th>
+                </tr>
             </thead>
             <tbody>
             @foreach (var template in Model.Templates.OrderBy(t => t.Name).ThenByDescending(t => t.Version))
             {
                 <tr>
                     <td>@template.Category</td>
-                    <td>@template.Name</td>
-                    <td>@template.Version</td>
+                    <td data-value="@template.Name">@template.Name@if (!template.Enabled) { <span class="badge" style="background:#fee2e2;color:#991b1b;margin-left:.4rem;">                    Disabled</span> }</td>                    <td>@template.Version</td>
                     <td>
                         @foreach (var input in template.Inputs)
                         {
@@ -79,5 +91,107 @@
             }
             </tbody>
         </table>
+        <p class="muted" id="noMatches" style="display:none;">No templates match the filters.</p>
+        <script>
+            (function () {
+                const table = document.getElementById('templatesTable');
+                const inputs = Array.from(table.querySelectorAll('.filter-row input'));
+                const rows = Array.from(table.querySelectorAll('tbody tr'));
+                const noMatches = document.getElementById('noMatches');
+
+                function cellValues(row, col) {
+                    const cell = row.cells[col];
+                    if (col === 3) {
+                        return Array.from(cell.querySelectorAll('.badge')).map(b => b.textContent.trim());
+                    }
+                    return [(cell.dataset.value ?? cell.textContent).trim()];
+                }
+
+                const options = inputs.map((_, col) => {
+                    const values = new Set();
+                    rows.forEach(row => cellValues(row, col).forEach(v => v && values.add(v)));
+                    return Array.from(values).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+                });
+
+                function applyFilters() {
+                    const filters = inputs.map(i => i.value.trim().toLowerCase());
+                    let visible = 0;
+                    rows.forEach(row => {
+                        const match = filters.every((f, idx) =>
+                            !f || row.cells[idx].textContent.toLowerCase().includes(f));
+                        row.style.display = match ? '' : 'none';
+                        if (match) visible++;
+                    });
+                    noMatches.style.display = visible === 0 ? '' : 'none';
+                }
+
+                inputs.forEach((input, col) => {
+                    const wrap = document.createElement('div');
+                    wrap.className = 'ac-wrap';
+                    input.parentNode.insertBefore(wrap, input);
+                    wrap.appendChild(input);
+                    input.setAttribute('autocomplete', 'off');
+
+                    const list = document.createElement('ul');
+                    list.className = 'ac-list';
+                    list.hidden = true;
+                    wrap.appendChild(list);
+
+                    let active = -1;
+
+                    function items() { return Array.from(list.children); }
+                    function setActive(index) {
+                        const els = items();
+                        els.forEach(el => el.classList.remove('active'));
+                        active = els.length ? (index + els.length) % els.length : -1;
+                        if (active >= 0) {
+                            els[active].classList.add('active');
+                            els[active].scrollIntoView({ block: 'nearest' });
+                        }
+                    }
+                    function close() { list.hidden = true; active = -1; }
+                    function choose(value) {
+                        input.value = value;
+                        close();
+                        applyFilters();
+                    }
+                    function render() {
+                        const text = input.value.trim().toLowerCase();
+                        const matches = options[col].filter(o => !text || o.toLowerCase().includes(text));
+                        list.innerHTML = '';
+                        matches.forEach(value => {
+                            const li = document.createElement('li');
+                            li.textContent = value;
+                            li.addEventListener('mousedown', e => { e.preventDefault(); choose(value); });
+                            list.appendChild(li);
+                        });
+                        active = -1;
+                        list.hidden = matches.length === 0;
+                    }
+
+                    input.addEventListener('focus', render);
+                    input.addEventListener('click', render);
+                    input.addEventListener('input', () => { render(); applyFilters(); });
+                    input.addEventListener('blur', close);
+                    input.addEventListener('keydown', e => {
+                        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                            if (list.hidden) render();
+                            setActive(active + (e.key === 'ArrowDown' ? 1 : -1));
+                            e.preventDefault();
+                        } else if (e.key === 'Enter' && active >= 0) {
+                            choose(items()[active].textContent);
+                            e.preventDefault();
+                        } else if (e.key === 'Escape') {
+                            close();
+                        }
+                    });
+                });
+
+                document.getElementById('clearFilters').addEventListener('click', () => {
+                    inputs.forEach(i => i.value = '');
+                    applyFilters();
+                });
+            })();
+        </script>
     }
 </div>

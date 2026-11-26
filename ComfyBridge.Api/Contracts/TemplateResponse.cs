@@ -8,5 +8,7 @@ public sealed class TemplateResponse
 
     public string Category { get; init; } = string.Empty;
 
+    public string Description { get; init; } = string.Empty;
+
     public required IReadOnlyDictionary<string, string> Inputs { get; init; }
 }

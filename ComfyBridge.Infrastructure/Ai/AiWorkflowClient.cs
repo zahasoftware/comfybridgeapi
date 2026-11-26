@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ComfyBridge.Application.Contracts;
 using ComfyBridge.Application.Models;
+using ComfyBridge.Application.Services;
 using ComfyBridge.Domain.Exceptions;
 using ComfyBridge.Domain.Models;
 using ComfyBridge.Infrastructure.Options;
@@ -164,6 +165,8 @@ public sealed class AiWorkflowClient(HttpClient httpClient, IOptions<WorkflowAiO
             sb.AppendLine("## REQUIRED OUTPUT SCHEMA");
             sb.AppendLine("{");
             sb.AppendLine("  \"name\": \"<kebab-case-descriptive-name>\",");
+            sb.AppendLine("  \"category\": \"<text2image|text2video|image2image|image2video|inpainting|upscale|general>\",");
+            sb.AppendLine("  \"description\": \"<concise description for AI agents explaining what this workflow template is used for based on the workflow nodes, models, default parameters, and inputs>\",");
             sb.AppendLine("  \"inputs\": { \"<camelCaseInputName>\": \"<type>\" },");
             sb.AppendLine("  \"mapping\": {");
             sb.AppendLine("    \"<camelCaseInputName>\": {");
@@ -272,6 +275,14 @@ public sealed class AiWorkflowClient(HttpClient httpClient, IOptions<WorkflowAiO
             throw new InputValidationException("AI template output must include a non-empty name.");
         }
 
+        var category = root.TryGetProperty("category", out var categoryEl) && categoryEl.ValueKind == JsonValueKind.String
+            ? categoryEl.GetString()?.Trim() ?? string.Empty
+            : string.Empty;
+
+        var description = root.TryGetProperty("description", out var descriptionEl) && descriptionEl.ValueKind == JsonValueKind.String
+            ? descriptionEl.GetString()?.Trim() ?? string.Empty
+            : string.Empty;
+
         if (!root.TryGetProperty("inputs", out var inputsEl) || inputsEl.ValueKind != JsonValueKind.Object)
         {
             throw new InputValidationException("AI template output must include an inputs object.");
@@ -357,6 +368,8 @@ public sealed class AiWorkflowClient(HttpClient httpClient, IOptions<WorkflowAiO
         {
             Name = NormalizeName(name),
             Version = "1.0",
+            Category = category,
+            Description = description,
             Inputs = inputs,
             Mapping = mapping,
             ExampleRequest = JsonNode.Parse(exampleRequestEl.GetRawText())?.AsObject()
@@ -420,11 +433,19 @@ public sealed class AiWorkflowClient(HttpClient httpClient, IOptions<WorkflowAiO
                 string.Equals(classType, "EmptySD3LatentImage", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(classType, "EmptyHunyuanLatentVideo", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(classType, "EmptyHunyuanLatentImage", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(classType, "EmptyVideoLatent", StringComparison.OrdinalIgnoreCase))
+                string.Equals(classType, "EmptyVideoLatent", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(classType, "WanImageToVideo", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(classType, "WanTextToVideo", StringComparison.OrdinalIgnoreCase))
             {
                 AddLiteralField("width", "int", node.Name, nodeInputs, "width", inputs, mapping);
                 AddLiteralField("height", "int", node.Name, nodeInputs, "height", inputs, mapping);
                 AddLiteralField("batchSize", "int", node.Name, nodeInputs, "batch_size", inputs, mapping);
+                AddLiteralField("frameCount", "int", node.Name, nodeInputs, "length", inputs, mapping);
+            }
+
+            if (string.Equals(classType, "CreateVideo", StringComparison.OrdinalIgnoreCase))
+            {
+                AddLiteralField("fps", "float", node.Name, nodeInputs, "fps", inputs, mapping);
             }
 
             if ((string.Equals(classType, "LoadImage", StringComparison.OrdinalIgnoreCase) ||
@@ -498,6 +519,8 @@ public sealed class AiWorkflowClient(HttpClient httpClient, IOptions<WorkflowAiO
         {
             Name = "auto-generated-workflow",
             Version = "1.0",
+            Category = WorkflowAnalyzerService.InferCategory(root, inputs),
+            Description = WorkflowAnalyzerService.BuildDescription(root, inputs),
             Inputs = inputs,
             Mapping = mapping,
             ExampleRequest = BuildDefaultExampleRequest("auto-generated-workflow", "1.0", inputs)
@@ -770,6 +793,8 @@ public sealed class AiWorkflowClient(HttpClient httpClient, IOptions<WorkflowAiO
         {
             Name = NormalizeName(template.Name),
             Version = string.IsNullOrWhiteSpace(template.Version) ? "1.0" : template.Version,
+            Category = string.IsNullOrWhiteSpace(template.Category) ? heuristicTemplate.Category : template.Category,
+            Description = string.IsNullOrWhiteSpace(template.Description) ? heuristicTemplate.Description : template.Description,
             Inputs = mergedInputs,
             Mapping = mergedMapping,
             ExampleRequest = mergedExampleRequest

@@ -10,9 +10,13 @@ public sealed class WorkflowSaveRequest
 
     public string Category { get; init; } = string.Empty;
 
+    public string Description { get; init; } = string.Empty;
+
     public required string WorkflowJson { get; init; }
 
     public required Dictionary<string, string> Inputs { get; init; }
 
     public required Dictionary<string, WorkflowInputMapping> Mapping { get; init; }
+
+    public bool Enabled { get; init; } = true;
 }

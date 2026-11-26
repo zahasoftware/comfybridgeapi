@@ -25,7 +25,7 @@ public sealed class GenerationJobWorker(
 
             try
             {
-                var template = await templateService.GetTemplateAsync(item.TemplateName, item.TemplateVersion, stoppingToken);
+                var template = await templateService.GetTemplateAsync(item.TemplateName, item.TemplateVersion, stoppingToken, includeDisabled: true);
                 var resolvedWorkflow = workflowInjectionService.InjectInputs(template, item.Inputs);
 
                 var externalExecutionId = await comfyClient.SubmitWorkflowAsync(resolvedWorkflow, stoppingToken);

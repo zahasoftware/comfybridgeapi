@@ -9,12 +9,18 @@ public sealed class TemplateService(
     ITemplateRepository templateRepository,
     IWorkflowInjectionService workflowInjectionService) : ITemplateService
 {
-    public Task<IReadOnlyCollection<WorkflowTemplate>> GetTemplatesAsync(CancellationToken cancellationToken) =>
+    public async Task<IReadOnlyCollection<WorkflowTemplate>> GetTemplatesAsync(CancellationToken cancellationToken)
+    {
+        var templates = await templateRepository.GetAllTemplatesAsync(cancellationToken);
+        return templates.Where(t => t.Enabled).ToList();
+    }
+
+    public Task<IReadOnlyCollection<WorkflowTemplate>> GetAllTemplatesAsync(CancellationToken cancellationToken) =>
         templateRepository.GetAllTemplatesAsync(cancellationToken);
 
-    public async Task<WorkflowTemplate> GetTemplateAsync(string name, string? version, CancellationToken cancellationToken)
+    public async Task<WorkflowTemplate> GetTemplateAsync(string name, string? version, CancellationToken cancellationToken, bool includeDisabled = false)
     {
-        var template = await templateRepository.GetTemplateAsync(name, version, cancellationToken);
+        var template = await templateRepository.GetTemplateAsync(name, version, cancellationToken, includeDisabled);
         return template ?? throw new TemplateNotFoundException(name, version);
     }
 
@@ -28,7 +34,7 @@ public sealed class TemplateService(
 
     public async Task DeleteTemplateAsync(string name, string version, CancellationToken cancellationToken)
     {
-        var existing = await templateRepository.GetTemplateAsync(name, version, cancellationToken);
+        var existing = await templateRepository.GetTemplateAsync(name, version, cancellationToken, includeDisabled: true);
         if (existing is null)
         {
             throw new TemplateNotFoundException(name, version);

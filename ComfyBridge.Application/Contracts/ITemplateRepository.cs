@@ -6,7 +6,7 @@ public interface ITemplateRepository
 {
     Task<IReadOnlyCollection<WorkflowTemplate>> GetAllTemplatesAsync(CancellationToken cancellationToken);
 
-    Task<WorkflowTemplate?> GetTemplateAsync(string name, string? version, CancellationToken cancellationToken);
+    Task<WorkflowTemplate?> GetTemplateAsync(string name, string? version, CancellationToken cancellationToken, bool includeDisabled = false);
 
     Task SaveTemplateAsync(WorkflowTemplate template, CancellationToken cancellationToken);
 

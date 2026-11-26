@@ -14,6 +14,16 @@ public sealed class WorkflowTemplate
     /// </summary>
     public string Category { get; init; } = string.Empty;
 
+    /// <summary>
+    /// Human and agent-readable description explaining what this workflow template is used for.
+    /// </summary>
+    public string Description { get; init; } = string.Empty;
+
+    /// <summary>
+    /// When false the template is hidden from the public API and cannot be run.
+    /// </summary>
+    public bool Enabled { get; init; } = true;
+
     public required Dictionary<string, string> Inputs { get; init; }
 
     public required Dictionary<string, WorkflowInputMapping> Mapping { get; init; }

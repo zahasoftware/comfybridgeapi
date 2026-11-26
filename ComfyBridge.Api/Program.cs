@@ -38,6 +38,7 @@ if (!runningInContainer)
     app.UseHttpsRedirection();
 }
 app.UseStaticFiles();
+app.MapGet("/", () => Results.Redirect("/workflows")).ExcludeFromDescription();
 app.MapControllers();
 app.MapRazorPages();
 

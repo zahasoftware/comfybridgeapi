@@ -14,7 +14,7 @@ public sealed class IndexModel(ITemplateService templateService) : PageModel
 
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {
-        Templates = await templateService.GetTemplatesAsync(cancellationToken);
+        Templates = await templateService.GetAllTemplatesAsync(cancellationToken);
     }
 
     public async Task<IActionResult> OnPostDeleteAsync(string name, string version, CancellationToken cancellationToken)

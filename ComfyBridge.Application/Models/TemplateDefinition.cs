@@ -11,6 +11,8 @@ public sealed class TemplateDefinition
 
     public string Category { get; init; } = string.Empty;
 
+    public string Description { get; init; } = string.Empty;
+
     public required Dictionary<string, string> Inputs { get; init; }
 
     public required Dictionary<string, WorkflowInputMapping> Mapping { get; init; }

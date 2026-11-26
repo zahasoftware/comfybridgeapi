@@ -18,6 +18,7 @@ public sealed class TemplatesController(ITemplateService templateService) : Cont
             Name = t.Name,
             Version = t.Version,
             Category = t.Category,
+            Description = t.Description,
             Inputs = t.Inputs
         });
 

@@ -72,6 +72,17 @@
                     <option value="general">general</option>
                 </select>
             </div>
+            <div style="grid-column: 1 / -1;">
+                <label style="display:flex;align-items:center;gap:.5rem;font-weight:600;">
+                    <input type="checkbox" asp-for="Enabled" style="width:auto;" />
+                    Enabled
+                </label>
+                <span style="color:#6b7280;font-size:.9rem;">When disabled, the template is hidden from the API and cannot be run.</span>
+            </div>
+            <div style="grid-column: 1 / -1;">
+                <label asp-for="Description">Description</label>
+                <textarea asp-for="Description" rows="3" style="min-height: 85px; font-family: inherit;" placeholder="Describe what this workflow template is used for so agents know its purpose..."></textarea>
+            </div>
         </div>
 
         <div class="card">

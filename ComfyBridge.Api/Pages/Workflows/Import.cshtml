@@ -9,8 +9,8 @@
     .card { max-width: 900px; margin: 0 auto; background: #fff; border-radius: 14px; padding: 1.25rem; box-shadow: 0 12px 30px rgba(15,23,42,.08); }
     .row { margin: .8rem 0; }
     label { display: block; font-weight: 600; margin-bottom: .35rem; }
-    textarea { width: 100%; min-height: 280px; border-radius: 10px; border: 1px solid #cbd5e1; padding: .7rem; font-family: Consolas, monospace; }
-    input[type=file] { width: 100%; padding: .45rem; border: 1px solid #cbd5e1; border-radius: 10px; }
+    textarea { width: 100%; min-height: 280px; border-radius: 10px; border: 1px solid #cbd5e1; padding: .7rem; font-family: Consolas, monospace; box-sizing: border-box; }
+    input[type=file], input[type=text] { width: 100%; padding: .55rem; border: 1px solid #cbd5e1; border-radius: 10px; box-sizing: border-box; }
     .btn { border: 0; background: #0369a1; color: #fff; border-radius: 10px; padding: .6rem .9rem; cursor: pointer; }
     .muted { color: #6b7280; }
     .error { background: #fee2e2; color: #991b1b; padding: .6rem .8rem; border-radius: 10px; margin-bottom: .8rem; }
@@ -45,6 +45,11 @@
             </div>
 
             <div class="row">
+                <label asp-for="TemplateName">Template Name</label>
+                <input asp-for="TemplateName" type="text" placeholder="Automatically filled from the uploaded file name" />
+            </div>
+
+            <div class="row">
                 <label asp-for="WorkflowJson">Or paste workflow JSON</label>
                 <textarea asp-for="WorkflowJson" placeholder="{ &quot;1&quot;: { &quot;class_type&quot;: &quot;CLIPTextEncode&quot; ... } }"></textarea>
             </div>
@@ -62,9 +67,25 @@
         const loadingIndicator = document.getElementById("loadingIndicator");
         const importPageContent = document.getElementById("importPageContent");
         const importWorkflowForm = document.getElementById("importWorkflowForm");
+        const workflowFileInput = document.getElementById("WorkflowFile");
+        const templateNameInput = document.getElementById("TemplateName");
 
         loadingIndicator?.classList.add("hidden");
         importPageContent?.classList.remove("hidden");
+
+        function extractNameFromFileName(fileName) {
+            if (!fileName) return "";
+            const baseName = fileName.replace(/^.*[\\/]/, "");
+            return baseName.toLowerCase().endsWith(".json")
+                ? baseName.slice(0, -5).trim()
+                : baseName.trim();
+        }
+
+        workflowFileInput?.addEventListener("change", function () {
+            const file = workflowFileInput.files && workflowFileInput.files[0];
+            if (!file || !templateNameInput) return;
+            templateNameInput.value = extractNameFromFileName(file.name);
+        });
 
         importWorkflowForm?.addEventListener("submit", function () {
             if (loadingIndicator) {

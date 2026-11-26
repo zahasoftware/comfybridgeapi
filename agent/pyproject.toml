@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "comfybridge-skill"
+version = "0.1.0"
+description = "Framework-agnostic agent skill for the ComfyBridge HTTP API"
+requires-python = ">=3.10"
+dependencies = ["httpx>=0.27"]
+
+[project.optional-dependencies]
+langchain = ["langchain-core>=0.2"]
+autogen = ["autogen-core>=0.4"]
+dev = ["pytest>=8", "respx>=0.21"]
+
+[tool.setuptools.packages.find]
+include = ["comfybridge_skill*", "adapters*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

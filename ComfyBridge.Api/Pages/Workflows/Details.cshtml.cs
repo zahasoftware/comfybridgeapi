@@ -1,6 +1,7 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Nodes;
 using ComfyBridge.Application.Contracts;
+using ComfyBridge.Application.Services;
 using ComfyBridge.Domain.Exceptions;
 using ComfyBridge.Domain.Models;
 using Microsoft.AspNetCore.Mvc;
@@ -17,7 +18,13 @@ public sealed class DetailsModel(ITemplateService templateService, IWorkflowDraf
     public string Version { get; set; } = "1.0";
 
     [BindProperty]
-    public string Category { get; set; } = string.Empty;
+    public string? Category { get; set; } = string.Empty;
+
+    [BindProperty]
+    public string? Description { get; set; } = string.Empty;
+
+    [BindProperty]
+    public bool Enabled { get; set; } = true;
 
     [BindProperty]
     public string WorkflowJson { get; set; } = string.Empty;
@@ -49,6 +56,7 @@ public sealed class DetailsModel(ITemplateService templateService, IWorkflowDraf
             Name = draftResult.Template.Name;
             Version = draftResult.Template.Version;
             Category = draftResult.Template.Category;
+            Description = draftResult.Template.Description;
             WorkflowJson = draftResult.WorkflowJson;
             DetectedNodeTypes = draftResult.DetectedNodeTypes;
             Inputs = draftResult.Template.Mapping
@@ -58,6 +66,7 @@ public sealed class DetailsModel(ITemplateService templateService, IWorkflowDraf
                     InputType = draftResult.Template.Inputs.TryGetValue(pair.Key, out var type) ? type : "string",
                     NodeId = pair.Value.NodeId,
                     NodeClass = pair.Value.NodeClass,
+                    NodeTitle = pair.Value.NodeTitle,
                     NodeIndex = pair.Value.NodeIndex,
                     Field = pair.Value.Field
                 })
@@ -73,11 +82,15 @@ public sealed class DetailsModel(ITemplateService templateService, IWorkflowDraf
             return NotFound("Template identifier is invalid.");
         }
 
-        var template = await templateService.GetTemplateAsync(split[0], split[1], cancellationToken);
+        var template = await templateService.GetTemplateAsync(split[0], split[1], cancellationToken, includeDisabled: true);
         Name = template.Name;
         Version = template.Version;
         Category = template.Category;
+        Enabled = template.Enabled;
         WorkflowJson = template.Workflow.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+        Description = !string.IsNullOrWhiteSpace(template.Description)
+            ? template.Description
+            : BuildDescriptionFromJson(WorkflowJson, template.Inputs);
         DetectedNodeTypes = ExtractNodeTypes(template.Workflow);
         Inputs = template.Mapping
             .Select(pair => new EditableInput
@@ -86,6 +99,7 @@ public sealed class DetailsModel(ITemplateService templateService, IWorkflowDraf
                 InputType = template.Inputs.TryGetValue(pair.Key, out var type) ? type : "string",
                 NodeId = pair.Value.NodeId,
                 NodeClass = pair.Value.NodeClass,
+                NodeTitle = pair.Value.NodeTitle,
                 NodeIndex = pair.Value.NodeIndex,
                 Field = pair.Value.Field
             })
@@ -103,6 +117,7 @@ public sealed class DetailsModel(ITemplateService templateService, IWorkflowDraf
         }
 
         JsonNode workflowNode;
+        JsonElement rootElement;
         try
         {
             workflowNode = JsonNode.Parse(WorkflowJson) ?? throw new InputValidationException("Workflow JSON is required.");
@@ -111,12 +126,15 @@ public sealed class DetailsModel(ITemplateService templateService, IWorkflowDraf
             {
                 throw new InputValidationException("Workflow JSON must be an object.");
             }
+            rootElement = doc.RootElement.Clone();
         }
         catch (Exception ex) when (ex is JsonException or InputValidationException)
         {
             ErrorMessage = ex.Message;
             return Page();
         }
+
+        DetectedNodeTypes = ExtractNodeTypes(workflowNode);
 
         var inputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var mapping = new Dictionary<string, WorkflowInputMapping>(StringComparer.OrdinalIgnoreCase);
@@ -133,18 +151,25 @@ public sealed class DetailsModel(ITemplateService templateService, IWorkflowDraf
             {
                 NodeId = item.NodeId,
                 NodeClass = item.NodeClass,
+                NodeTitle = item.NodeTitle,
                 NodeIndex = item.NodeIndex,
                 Field = item.Field
             };
         }
 
+        var resolvedDescription = string.IsNullOrWhiteSpace(Description)
+            ? WorkflowAnalyzerService.BuildDescription(rootElement, inputs)
+            : Description.Trim();
+
         try
         {
             await templateService.SaveTemplateAsync(new WorkflowTemplate
             {
-                Name = Name,
-                Version = Version,
-                Category = Category,
+                Name = Name.Trim(),
+                Version = Version.Trim(),
+                Category = Category ?? string.Empty,
+                Description = resolvedDescription,
+                Enabled = Enabled,
                 Workflow = workflowNode,
                 Inputs = inputs,
                 Mapping = mapping
@@ -173,6 +198,8 @@ public sealed class DetailsModel(ITemplateService templateService, IWorkflowDraf
         public string? NodeId { get; init; }
 
         public string? NodeClass { get; init; }
+
+        public string? NodeTitle { get; init; }
 
         public int NodeIndex { get; init; }
 
@@ -203,5 +230,18 @@ public sealed class DetailsModel(ITemplateService templateService, IWorkflowDraf
             .ToArray();
 
         return values!;
+    }
+
+    private static string BuildDescriptionFromJson(string workflowJson, IReadOnlyDictionary<string, string> inputs)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(workflowJson);
+            return WorkflowAnalyzerService.BuildDescription(doc.RootElement, inputs);
+        }
+        catch
+        {
+            return string.Empty;
+        }
     }
 }

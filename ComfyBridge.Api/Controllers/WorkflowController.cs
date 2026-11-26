@@ -22,6 +22,7 @@ public sealed class WorkflowController(IWorkflowAnalyzer workflowAnalyzer, ITemp
             Name = t.Name,
             Version = t.Version,
             Category = t.Category,
+            Description = t.Description,
             Inputs = t.Inputs
         }));
     }
@@ -32,11 +33,13 @@ public sealed class WorkflowController(IWorkflowAnalyzer workflowAnalyzer, ITemp
     {
         ValidateWorkflowJson(request.WorkflowJson);
 
-        var result = await workflowAnalyzer.AnalyzeAsync(request.WorkflowJson, cancellationToken);
+        var result = await workflowAnalyzer.AnalyzeAsync(request.WorkflowJson, cancellationToken, request.FileName);
         return Ok(new WorkflowAnalyzeResponse
         {
             Name = result.Template.Name,
             Version = result.Template.Version,
+            Category = result.Template.Category,
+            Description = result.Template.Description,
             Inputs = result.Template.Inputs,
             Mapping = result.Template.Mapping,
             ExampleRequest = result.ExampleRequest,
@@ -61,11 +64,20 @@ public sealed class WorkflowController(IWorkflowAnalyzer workflowAnalyzer, ITemp
             throw new InputValidationException($"Workflow JSON is invalid: {ex.Message}");
         }
 
+        var description = request.Description;
+        if (string.IsNullOrWhiteSpace(description))
+        {
+            using var doc = JsonDocument.Parse(request.WorkflowJson);
+            description = ComfyBridge.Application.Services.WorkflowAnalyzerService.BuildDescription(doc.RootElement, request.Inputs);
+        }
+
         var template = await templateService.SaveTemplateAsync(new WorkflowTemplate
         {
             Name = request.Name,
             Version = request.Version,
             Category = request.Category,
+            Description = description,
+            Enabled = request.Enabled,
             Inputs = request.Inputs,
             Mapping = request.Mapping,
             Workflow = workflowNode
@@ -76,6 +88,7 @@ public sealed class WorkflowController(IWorkflowAnalyzer workflowAnalyzer, ITemp
             Name = template.Name,
             Version = template.Version,
             Category = template.Category,
+            Description = template.Description,
             Inputs = template.Inputs
         });
     }

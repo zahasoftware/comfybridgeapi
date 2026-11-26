@@ -40,7 +40,7 @@
         <input type="hidden" asp-for="WorkflowJson" />
         <input type="hidden" asp-for="DraftId" />
         <input type="hidden" asp-for="IsDraft" />
-        <input type="hidden" asp-for="Category" />
+        <input type="hidden" asp-for="Enabled" />
 
         <div class="card grid">
             <div>
@@ -52,7 +52,7 @@
                 <input asp-for="Version" />
             </div>
             <div>
-                <label>Category</label>
+                <label asp-for="Category">Category</label>
                 <select asp-for="Category" style="width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:.55rem;">
                     <option value="">— none —</option>
                     <option value="text2image">text2image</option>
@@ -63,6 +63,10 @@
                     <option value="upscale">upscale</option>
                     <option value="general">general</option>
                 </select>
+            </div>
+            <div style="grid-column: 1 / -1;">
+                <label asp-for="Description">Description</label>
+                <textarea asp-for="Description" rows="3" style="min-height: 85px; font-family: inherit;" placeholder="Describe what this workflow template is used for so agents know its purpose..."></textarea>
             </div>
         </div>
 
@@ -98,7 +102,10 @@
                     @for (var i = 0; i < Model.Inputs.Count; i++)
                     {
                         <tr>
-                            <td><input asp-for="Inputs[i].InputName" /></td>
+                            <td>
+                                <input type="hidden" asp-for="Inputs[i].NodeTitle" />
+                                <input asp-for="Inputs[i].InputName" />
+                            </td>
                             <td><input asp-for="Inputs[i].InputType" /></td>
                             <td><input asp-for="Inputs[i].NodeId" /></td>
                             <td><input asp-for="Inputs[i].NodeClass" /></td>
