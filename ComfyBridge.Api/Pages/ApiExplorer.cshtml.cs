@@ -1,8 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ComfyBridge.Application.Contracts;
+using ComfyBridge.Domain.Exceptions;
 using ComfyBridge.Domain.Models;
 using ComfyBridge.Infrastructure.Options;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.Options;
 
@@ -10,9 +12,18 @@ namespace ComfyBridge.Api.Pages;
 
 public sealed class ApiExplorerModel(
     ITemplateService templateService,
+    IEndpointService endpointService,
     IOptions<ComfyUiOptions> comfyUiOptions) : PageModel
 {
     public IReadOnlyCollection<WorkflowTemplate> Templates { get; private set; } = [];
+
+    public IReadOnlyList<SharedEndpoint> Endpoints { get; private set; } = [];
+
+    /// <summary>Shared endpoint path to scope the explorer to; empty means the default (all templates) API.</summary>
+    [BindProperty(SupportsGet = true)]
+    public string? Endpoint { get; set; }
+
+    public string? EndpointError { get; private set; }
 
     public string BaseUrl { get; private set; } = string.Empty;
 
@@ -20,18 +31,40 @@ public sealed class ApiExplorerModel(
 
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {
-        Templates = await templateService.GetTemplatesAsync(cancellationToken);
+        Endpoints = await endpointService.GetAllAsync(cancellationToken);
+
+        if (string.IsNullOrWhiteSpace(Endpoint) || string.Equals(Endpoint, SharedEndpoint.DefaultPath, StringComparison.OrdinalIgnoreCase))
+        {
+            Endpoint = null;
+            Templates = await templateService.GetTemplatesAsync(cancellationToken);
+        }
+        else
+        {
+            try
+            {
+                Templates = await endpointService.ResolveTemplatesAsync(Endpoint, cancellationToken);
+            }
+            catch (EndpointNotFoundException ex)
+            {
+                EndpointError = ex.Message;
+            }
+        }
+
         BaseUrl = $"{HttpContext.Request.Scheme}://{HttpContext.Request.Host}";
     }
 
     /// <summary>
     /// Returns the route path for a template's dynamic run endpoint.
-    /// Category falls back to "general" when not set.
+    /// Category falls back to "general" when not set. When a shared endpoint is given the
+    /// path goes through /api/v1/endpoints/{endpoint}/..., which only serves that endpoint's templates.
     /// </summary>
-    public static string GetEndpointPath(WorkflowTemplate template)
+    public static string GetEndpointPath(WorkflowTemplate template, string? sharedEndpoint = null)
     {
         var category = string.IsNullOrWhiteSpace(template.Category) ? "general" : template.Category;
-        return $"/api/v1/{Uri.EscapeDataString(category)}/{Uri.EscapeDataString(template.Name)}";
+        var prefix = string.IsNullOrWhiteSpace(sharedEndpoint)
+            ? "/api/v1"
+            : $"/api/v1/endpoints/{Uri.EscapeDataString(sharedEndpoint)}";
+        return $"{prefix}/{Uri.EscapeDataString(category)}/{Uri.EscapeDataString(template.Name)}";
     }
 
     /// <summary>
@@ -198,6 +231,7 @@ public sealed class ApiExplorerModel(
                 "float" or "double" or "number" => JsonValue.Create(1.0),
                 "bool" or "boolean" => JsonValue.Create(false),
                 "image" or "file" => JsonValue.Create($"uploaded-{key}.png"),
+                "video" => JsonValue.Create($"uploaded-{key}.mp4"),
                 _ => JsonValue.Create($"your-{key}-here")
             };
         }

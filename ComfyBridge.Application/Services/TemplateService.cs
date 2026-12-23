@@ -7,7 +7,8 @@ namespace ComfyBridge.Application.Services;
 
 public sealed class TemplateService(
     ITemplateRepository templateRepository,
-    IWorkflowInjectionService workflowInjectionService) : ITemplateService
+    IWorkflowInjectionService workflowInjectionService,
+    IEndpointService endpointService) : ITemplateService
 {
     public async Task<IReadOnlyCollection<WorkflowTemplate>> GetTemplatesAsync(CancellationToken cancellationToken)
     {
@@ -41,6 +42,88 @@ public sealed class TemplateService(
         }
 
         await templateRepository.DeleteTemplateAsync(name, version, cancellationToken);
+        await endpointService.RemoveTemplateKeyAsync(existing.TemplateKey, cancellationToken);
+    }
+
+    public async Task<WorkflowTemplate> RenameTemplateAsync(
+        string name,
+        string version,
+        string newName,
+        string newVersion,
+        CancellationToken cancellationToken)
+    {
+        newName = newName?.Trim() ?? string.Empty;
+        newVersion = newVersion?.Trim() ?? string.Empty;
+        ValidateIdentifier(newName, "name");
+        ValidateIdentifier(newVersion, "version");
+
+        var existing = await templateRepository.GetTemplateAsync(name, version, cancellationToken, includeDisabled: true)
+            ?? throw new TemplateNotFoundException(name, version);
+
+        var unchanged = string.Equals(existing.Name, newName, StringComparison.Ordinal)
+            && string.Equals(existing.Version, newVersion, StringComparison.Ordinal);
+        if (unchanged)
+        {
+            return existing;
+        }
+
+        var sameTemplate = string.Equals(existing.Name, newName, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(existing.Version, newVersion, StringComparison.OrdinalIgnoreCase);
+        if (!sameTemplate)
+        {
+            var conflict = await templateRepository.GetTemplateAsync(newName, newVersion, cancellationToken, includeDisabled: true);
+            if (conflict is not null)
+            {
+                throw new InputValidationException($"Template '{newName}:{newVersion}' already exists.");
+            }
+        }
+
+        var exampleRequest = (JsonObject?)existing.ExampleRequest?.DeepClone();
+        if (exampleRequest is not null)
+        {
+            exampleRequest["template"] = $"{newName}:{newVersion}";
+        }
+
+        var renamed = new WorkflowTemplate
+        {
+            Name = newName,
+            Version = newVersion,
+            Category = existing.Category,
+            Description = existing.Description,
+            Enabled = existing.Enabled,
+            Inputs = existing.Inputs,
+            Mapping = existing.Mapping,
+            Workflow = existing.Workflow,
+            ExampleRequest = exampleRequest
+        };
+
+        await SaveTemplateAsync(renamed, cancellationToken);
+
+        // Storage keys are normalized (case, spaces), so the old entry may have been overwritten in place.
+        var stillOld = await templateRepository.GetTemplateAsync(existing.Name, existing.Version, cancellationToken, includeDisabled: true);
+        if (stillOld is not null
+            && string.Equals(stillOld.Name, existing.Name, StringComparison.Ordinal)
+            && string.Equals(stillOld.Version, existing.Version, StringComparison.Ordinal))
+        {
+            await templateRepository.DeleteTemplateAsync(existing.Name, existing.Version, cancellationToken);
+        }
+
+        await endpointService.RenameTemplateKeyAsync(existing.TemplateKey, renamed.TemplateKey, cancellationToken);
+
+        return renamed;
+    }
+
+    private static void ValidateIdentifier(string value, string label)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw new InputValidationException($"Template {label} is required.");
+        }
+
+        if (value.IndexOfAny([':', '/', '\\']) >= 0)
+        {
+            throw new InputValidationException($"Template {label} cannot contain ':', '/' or '\\'.");
+        }
     }
 
     private static void ValidateTemplate(WorkflowTemplate template, IWorkflowInjectionService injectionService)
@@ -151,7 +234,7 @@ public sealed class TemplateService(
         return expectedType switch
         {
             "string" => value is JsonValue jsonValue && jsonValue.TryGetValue<string>(out _),
-            "image" or "file" => value is JsonValue fileValue && fileValue.TryGetValue<string>(out _),
+            "image" or "video" or "file" => value is JsonValue fileValue && fileValue.TryGetValue<string>(out _),
             "int" or "integer" => value is JsonValue integerValue && integerValue.TryGetValue<int>(out _),
             "float" or "double" or "number" => value is JsonValue numberValue &&
                 (numberValue.TryGetValue<double>(out _) || numberValue.TryGetValue<decimal>(out _)),

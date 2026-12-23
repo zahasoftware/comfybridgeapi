@@ -198,7 +198,7 @@ public sealed class ComfyClient(
                 continue;
             }
 
-            foreach (var key in new[] { "images", "videos", "gifs" })
+            foreach (var key in new[] { "images", "videos", "gifs", "audio" })
             {
                 if (outputObject[key] is not JsonArray assets)
                 {

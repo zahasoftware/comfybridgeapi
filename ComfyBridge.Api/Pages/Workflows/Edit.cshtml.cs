@@ -5,12 +5,14 @@ using ComfyBridge.Application.Services;
 using ComfyBridge.Domain.Exceptions;
 using ComfyBridge.Domain.Models;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace ComfyBridge.Api.Pages.Workflows;
 
 public sealed class EditModel(
     ITemplateService templateService,
+    IEndpointService endpointService,
     IWorkflowAnalyzer analyzer) : PageModel
 {
     private static readonly JsonSerializerOptions PrettyJsonOptions = new() { WriteIndented = true };
@@ -18,6 +20,7 @@ public sealed class EditModel(
     [
         "string",
         "image",
+        "video",
         "file",
         "int",
         "integer",
@@ -52,6 +55,17 @@ public sealed class EditModel(
 
     [BindProperty]
     public List<EditableInput> Inputs { get; set; } = [];
+
+    [BindProperty]
+    public List<Guid> SelectedEndpointIds { get; set; } = [];
+
+    public IReadOnlyList<SharedEndpoint> AvailableEndpoints { get; private set; } = [];
+
+    public override async Task OnPageHandlerExecutionAsync(PageHandlerExecutingContext context, PageHandlerExecutionDelegate next)
+    {
+        AvailableEndpoints = await endpointService.GetAllAsync(HttpContext.RequestAborted);
+        await next();
+    }
 
     public IReadOnlyCollection<string> AllowedInputTypesForUi => AllowedInputTypes;
 
@@ -93,6 +107,9 @@ public sealed class EditModel(
             ? template.Description
             : BuildDescriptionFromJson(WorkflowJson, template.Inputs);
         DetectedNodeTypes = ExtractNodeTypes(template.Workflow);
+        SelectedEndpointIds = (await endpointService.GetEndpointsForTemplateAsync(template.TemplateKey, cancellationToken))
+            .Select(e => e.Id)
+            .ToList();
         Inputs = template.Mapping
             .Select(pair => new EditableInput
             {
@@ -315,6 +332,9 @@ public sealed class EditModel(
             await templateService.DeleteTemplateAsync(originalName!, originalVersion!, cancellationToken);
             OriginalKey = Uri.EscapeDataString(template.TemplateKey);
         }
+
+        // After the rename-delete so the old key's references are gone and only the selection is kept.
+        await endpointService.SetEndpointsForTemplateAsync(template.TemplateKey, SelectedEndpointIds, cancellationToken);
     }
 
     private static bool TryParseTemplateKey(string key, out string? name, out string? version)

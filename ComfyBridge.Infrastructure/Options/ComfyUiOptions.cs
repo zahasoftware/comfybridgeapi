@@ -13,4 +13,8 @@ public sealed class ComfyUiOptions
     public int UploadMaxFileSizeBytes { get; init; } = 10_485_760;
 
     public string[] AllowedUploadExtensions { get; init; } = [".png", ".jpg", ".jpeg", ".webp", ".bmp"];
+
+    public int UploadMaxVideoFileSizeBytes { get; init; } = 524_288_000;
+
+    public string[] AllowedVideoUploadExtensions { get; init; } = [".mp4", ".webm", ".mov", ".mkv", ".avi"];
 }

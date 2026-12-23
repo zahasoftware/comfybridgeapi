@@ -59,6 +59,8 @@
                     <option value="text2video">text2video</option>
                     <option value="image2image">image2image</option>
                     <option value="image2video">image2video</option>
+                    <option value="video2video">video2video</option>
+                    <option value="text2audio">text2audio</option>
                     <option value="inpainting">inpainting</option>
                     <option value="upscale">upscale</option>
                     <option value="general">general</option>
@@ -116,6 +118,8 @@
                 </tbody>
             </table>
         </div>
+
+        <partial name="_EndpointPicker" model="new ComfyBridge.Api.Pages.Shared.EndpointPickerModel(Model.AvailableEndpoints, Model.SelectedEndpointIds)" />
 
         <div class="card">
             <h2>Raw Workflow JSON</h2>

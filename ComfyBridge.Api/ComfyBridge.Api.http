@@ -6,6 +6,22 @@ Accept: application/json
 
 ###
 
+# Templates exposed by a shared endpoint (create it first in /endpoints)
+GET {{ComfyBridge_Api_HostAddress}}/api/v1/endpoints/partner-a/templates
+Accept: application/json
+
+###
+
+# Run a template through a shared endpoint (404 if the endpoint does not expose it)
+POST {{ComfyBridge_Api_HostAddress}}/api/v1/endpoints/partner-a/text2image/txt2img-basic
+Content-Type: application/json
+
+{
+  "prompt": "a cat"
+}
+
+###
+
 POST {{ComfyBridge_Api_HostAddress}}/api/v1/uploads/image
 Content-Type: multipart/form-data; boundary=----ComfyBridgeBoundary
 

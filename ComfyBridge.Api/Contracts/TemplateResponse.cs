@@ -11,4 +11,13 @@ public sealed class TemplateResponse
     public string Description { get; init; } = string.Empty;
 
     public required IReadOnlyDictionary<string, string> Inputs { get; init; }
+
+    public static TemplateResponse From(ComfyBridge.Domain.Models.WorkflowTemplate template) => new()
+    {
+        Name = template.Name,
+        Version = template.Version,
+        Category = template.Category,
+        Description = template.Description,
+        Inputs = template.Inputs
+    };
 }

@@ -13,30 +13,65 @@ public sealed class UploadsController(
     IComfyClient comfyClient,
     IOptions<ComfyUiOptions> comfyOptions) : ControllerBase
 {
+    private const long MaxImageRequestBytes = 104_857_600;
+    private const long MaxVideoRequestBytes = 524_288_000;
+
     [HttpPost("image")]
-    [RequestSizeLimit(50_000_000)]
+    [RequestSizeLimit(MaxImageRequestBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = MaxImageRequestBytes)]
     [ProducesResponseType(typeof(ImageUploadResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<ActionResult<ImageUploadResponse>> UploadImage(
+    public Task<ActionResult<ImageUploadResponse>> UploadImage(
         [FromForm] IFormFile file,
         [FromForm] string? type,
         [FromForm] string? subfolder,
         [FromForm] bool overwrite = true,
         CancellationToken cancellationToken = default)
     {
+        var options = comfyOptions.Value;
+        return UploadAsync("Image", file, type, subfolder, overwrite,
+            options.UploadMaxFileSizeBytes, options.AllowedUploadExtensions, cancellationToken);
+    }
+
+    [HttpPost("video")]
+    [RequestSizeLimit(MaxVideoRequestBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = MaxVideoRequestBytes)]
+    [ProducesResponseType(typeof(ImageUploadResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public Task<ActionResult<ImageUploadResponse>> UploadVideo(
+        [FromForm] IFormFile file,
+        [FromForm] string? type,
+        [FromForm] string? subfolder,
+        [FromForm] bool overwrite = true,
+        CancellationToken cancellationToken = default)
+    {
+        var options = comfyOptions.Value;
+        return UploadAsync("Video", file, type, subfolder, overwrite,
+            options.UploadMaxVideoFileSizeBytes, options.AllowedVideoUploadExtensions, cancellationToken);
+    }
+
+    private async Task<ActionResult<ImageUploadResponse>> UploadAsync(
+        string kind,
+        IFormFile? file,
+        string? type,
+        string? subfolder,
+        bool overwrite,
+        long maxFileSizeBytes,
+        string[]? allowedExtensions,
+        CancellationToken cancellationToken)
+    {
         if (file is null || file.Length == 0)
         {
-            return BadRequest("Image file is required.");
+            return BadRequest($"{kind} file is required.");
         }
 
-        var options = comfyOptions.Value;
-        if (file.Length > options.UploadMaxFileSizeBytes)
+        if (file.Length > maxFileSizeBytes)
         {
-            return BadRequest($"File size exceeds max allowed ({options.UploadMaxFileSizeBytes} bytes).");
+            return BadRequest($"{kind} file size exceeds max allowed ({maxFileSizeBytes} bytes).");
         }
 
         var extension = Path.GetExtension(file.FileName);
-        var allowedExtensions = options.AllowedUploadExtensions ?? [];
+        allowedExtensions ??= [];
         if (allowedExtensions.Length > 0 &&
             !allowedExtensions.Any(ext => string.Equals(ext, extension, StringComparison.OrdinalIgnoreCase)))
         {
@@ -46,7 +81,7 @@ public sealed class UploadsController(
         await using var stream = file.OpenReadStream();
         var result = await comfyClient.UploadImageAsync(stream, new ComfyImageUploadRequest
         {
-            FileName = file.FileName,
+            FileName = BuildUniqueFileName(file.FileName),
             ContentType = string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType,
             Type = string.IsNullOrWhiteSpace(type) ? "input" : type,
             Subfolder = subfolder,
@@ -60,5 +95,13 @@ public sealed class UploadsController(
             Type = result.Type,
             ViewUrl = result.ViewUrl
         });
+    }
+
+    // Two uploads sharing a name (e.g. both "image.png") would overwrite each other in ComfyUI's input folder.
+    private static string BuildUniqueFileName(string fileName)
+    {
+        var name = Path.GetFileNameWithoutExtension(fileName);
+        var extension = Path.GetExtension(fileName);
+        return $"{name}_{Guid.NewGuid().ToString("N")[..8]}{extension}";
     }
 }

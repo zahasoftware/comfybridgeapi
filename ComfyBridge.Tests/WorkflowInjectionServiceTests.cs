@@ -119,6 +119,103 @@ public sealed class WorkflowInjectionServiceTests
         Assert.Contains("flux1-dev.safetensors", result.Template.Description, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task AnalyzeAsync_MapsEveryImageLoaderNodeAsSeparateInput()
+    {
+        var workflowJson = """
+        {
+          "1": { "class_type": "LoadImage", "inputs": { "image": "start.png" } },
+          "2": { "class_type": "LoadImage", "inputs": { "image": "end.png" } },
+          "3": { "class_type": "CLIPTextEncode", "inputs": { "text": "a prompt" } }
+        }
+        """;
+
+        using var httpClient = new HttpClient();
+        var aiClient = new AiWorkflowClient(httpClient, Options.Create(new WorkflowAiOptions { Endpoint = string.Empty }));
+        var analyzer = new WorkflowAnalyzerService(aiClient);
+
+        var result = await analyzer.AnalyzeAsync(workflowJson, CancellationToken.None, "two-images");
+
+        Assert.Equal("image", result.Template.Inputs["image"]);
+        Assert.Equal("image", result.Template.Inputs["image2"]);
+        Assert.Equal("1", result.Template.Mapping["image"].NodeId);
+        Assert.Equal("2", result.Template.Mapping["image2"].NodeId);
+    }
+
+    [Fact]
+    public async Task AnalyzeAsync_DetectsVideoLoaderNodesAsVideoInputs()
+    {
+        var workflowJson = """
+        {
+          "1": { "class_type": "LoadVideo", "inputs": { "file": "clip.mp4" } },
+          "2": { "class_type": "VHS_LoadVideo", "inputs": { "video": "other.mp4" } },
+          "3": { "class_type": "CLIPTextEncode", "inputs": { "text": "a prompt" } }
+        }
+        """;
+
+        using var httpClient = new HttpClient();
+        var aiClient = new AiWorkflowClient(httpClient, Options.Create(new WorkflowAiOptions { Endpoint = string.Empty }));
+        var analyzer = new WorkflowAnalyzerService(aiClient);
+
+        var result = await analyzer.AnalyzeAsync(workflowJson, CancellationToken.None, "video-loaders");
+
+        Assert.Equal("video", result.Template.Inputs["video"]);
+        Assert.Equal("video", result.Template.Inputs["video2"]);
+        Assert.Equal("file", result.Template.Mapping["video"].Field);
+        Assert.Equal("video", result.Template.Mapping["video2"].Field);
+        Assert.Equal("video2video", result.Template.Category);
+    }
+
+    [Fact]
+    public async Task RenameTemplateAsync_MovesTemplateAndRejectsExistingTarget()
+    {
+        var repo = new InMemoryTemplateRepository();
+        var endpoints = new EndpointService(new FakeEndpointRepository(), repo);
+        var service = new TemplateService(repo, new WorkflowInjectionService(), endpoints);
+        await service.SaveTemplateAsync(BuildTemplate("string"), CancellationToken.None);
+        var shared = await endpoints.CreateAsync("Shared", "shared", null, true, ["i2v-test:1.0"], CancellationToken.None);
+
+        var renamed = await service.RenameTemplateAsync("i2v-test", "1.0", "renamed", "2.0", CancellationToken.None);
+
+        Assert.Equal("renamed:2.0", renamed.TemplateKey);
+        Assert.Equal("renamed:2.0", renamed.ExampleRequest!["template"]!.GetValue<string>());
+        Assert.Single(await service.GetAllTemplatesAsync(CancellationToken.None));
+        Assert.Equal(["renamed:2.0"], (await endpoints.GetByIdAsync(shared.Id, CancellationToken.None)).TemplateKeys);
+
+        await service.SaveTemplateAsync(BuildTemplate("string"), CancellationToken.None);
+        await Assert.ThrowsAsync<ComfyBridge.Domain.Exceptions.InputValidationException>(() =>
+            service.RenameTemplateAsync("i2v-test", "1.0", "renamed", "2.0", CancellationToken.None));
+
+        await service.DeleteTemplateAsync("renamed", "2.0", CancellationToken.None);
+        Assert.Empty((await endpoints.GetByIdAsync(shared.Id, CancellationToken.None)).TemplateKeys);
+    }
+
+    private sealed class InMemoryTemplateRepository : ComfyBridge.Application.Contracts.ITemplateRepository
+    {
+        private readonly Dictionary<string, WorkflowTemplate> items = new(StringComparer.OrdinalIgnoreCase);
+
+        public Task<IReadOnlyCollection<WorkflowTemplate>> GetAllTemplatesAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyCollection<WorkflowTemplate>>(items.Values.ToList());
+
+        public Task<WorkflowTemplate?> GetTemplateAsync(string name, string? version, CancellationToken cancellationToken, bool includeDisabled = false) =>
+            Task.FromResult(items.Values.FirstOrDefault(t =>
+                string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(t.Version, version, StringComparison.OrdinalIgnoreCase)
+                && (includeDisabled || t.Enabled)));
+
+        public Task SaveTemplateAsync(WorkflowTemplate template, CancellationToken cancellationToken)
+        {
+            items[template.TemplateKey] = template;
+            return Task.CompletedTask;
+        }
+
+        public Task DeleteTemplateAsync(string name, string version, CancellationToken cancellationToken)
+        {
+            items.Remove($"{name}:{version}");
+            return Task.CompletedTask;
+        }
+    }
+
     private static WorkflowTemplate BuildTemplate(string inputType)
     {
         var workflow = JsonNode.Parse("""

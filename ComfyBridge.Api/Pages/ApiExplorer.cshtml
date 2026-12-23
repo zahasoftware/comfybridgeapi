@@ -83,7 +83,7 @@ td code { background: #f1f5f9; border-radius: 5px; padding: .1rem .3rem;
 .t-int, .t-integer  { background: #dcfce7; color: #166534; }
 .t-float,.t-double,.t-number { background: #e0f2fe; color: #0369a1; }
 .t-bool,.t-boolean  { background: #fce7f3; color: #9d174d; }
-.t-image,.t-file    { background: #ede9fe; color: #5b21b6; }
+.t-image,.t-file,.t-video { background: #ede9fe; color: #5b21b6; }
 
 details.map-fields { margin-bottom: .7rem; }
 details.map-fields summary {
@@ -131,6 +131,12 @@ textarea.form-ctrl { resize: vertical; min-height: 52px; }
                border-radius: 8px; padding: .55rem .75rem; font-size: .9rem; }
 .msg-ok      { background: #f0fdf4; border: 1px solid #bbf7d0;
                border-radius: 8px; padding: .7rem .85rem; font-size: .9rem; }
+.err-details { margin-top: .5rem; position: relative; }
+.err-details summary { cursor: pointer; font-size: .8rem; color: #7f1d1d; font-weight: 600; }
+.err-details pre { background: #fff; color: #334155; border: 1px solid #fecaca; border-radius: 8px; padding: .65rem;
+                   font-size: .75rem; overflow: auto; max-height: 320px; margin: .35rem 0 0; white-space: pre-wrap; word-break: break-word; }
+.err-copy { position: absolute; right: .4rem; top: 0; border: 1px solid #fecaca; background: #fff; color: #7f1d1d;
+            border-radius: 6px; font-size: .72rem; padding: .1rem .5rem; cursor: pointer; }
 .img-grid { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .6rem; }
 .img-card { display: flex; flex-direction: column; gap: .25rem; max-width: 260px; }
 .img-card img { border-radius: 8px; max-width: 100%; border: 1px solid #e2e8f0; }
@@ -161,7 +167,23 @@ details.curl pre { background: #0f172a; color: #e2e8f0; border-radius: 10px;
         <p style="margin-top:.5rem;"><a href="/workflows">Manage workflows</a></p>
     </div>
 
-    @if (!Model.Templates.Any())
+    <div class="filters">
+        <label for="endpointFilter">Endpoint</label>
+        <select id="endpointFilter" class="filter-select" onchange="location.href = this.value ? '/api-explorer?endpoint=' + encodeURIComponent(this.value) : '/api-explorer'">
+            <option value="" selected="@string.IsNullOrWhiteSpace(Model.Endpoint)">Default (all templates)</option>
+            @foreach (var shared in Model.Endpoints)
+            {
+                <option value="@shared.Path" selected="@string.Equals(shared.Path, Model.Endpoint, StringComparison.OrdinalIgnoreCase)">@shared.Name (@shared.Path)</option>
+            }
+        </select>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(Model.EndpointError))
+    {
+        <div class="card empty"><p>@Model.EndpointError</p></div>
+    }
+
+    @if (!Model.Templates.Any() && string.IsNullOrWhiteSpace(Model.EndpointError))
     {
         <div class="card empty">
             <p>No workflow templates found.</p>
@@ -186,7 +208,7 @@ details.curl pre { background: #0f172a; color: #e2e8f0; border-radius: 10px;
     @foreach (var template in Model.Templates.OrderBy(t => t.Category).ThenBy(t => t.Name))
     {
         var id = cardIdx++;
-        var endpointPath = ComfyBridge.Api.Pages.ApiExplorerModel.GetEndpointPath(template);
+        var endpointPath = ComfyBridge.Api.Pages.ApiExplorerModel.GetEndpointPath(template, Model.Endpoint);
         var catDisplay = string.IsNullOrWhiteSpace(template.Category) ? "general" : template.Category;
         var defaults = ComfyBridge.Api.Pages.ApiExplorerModel.GetWorkflowDefaultValues(template);
 
@@ -262,7 +284,8 @@ details.curl pre { background: #0f172a; color: #e2e8f0; border-radius: 10px;
                     var isBool = type == "bool" || type == "boolean";
                     var isInt = type == "int" || type == "integer";
                     var isFloat = type is "float" or "double" or "number";
-                    var isFile = type is "image" or "file";
+                    var isVideo = type == "video";
+                    var isFile = type is "image" or "video" or "file";
                     var dflt = defaults.GetValueOrDefault(input.Key, "");
 
                     <div class="field-wrap">
@@ -306,14 +329,14 @@ details.curl pre { background: #0f172a; color: #e2e8f0; border-radius: 10px;
                         }
                            else if (isFile)
                            {
-                            <input type="file" class="form-ctrl" accept="image/*"
+                            <input type="file" class="form-ctrl" accept="@(isVideo ? "video/*" : "image/*")"
                                 data-key="@input.Key" data-type="@input.Value"
                                 data-upload-type="input" />
                             <div class="field-desc" style="margin-top:.35rem;">Or use an existing Comfy filename:</div>
                             <input type="text" class="form-ctrl"
                                 data-file-fallback-for="@input.Key"
                                 value="@dflt"
-                                placeholder="e.g. start-frame.png" />
+                                placeholder="@(isVideo ? "e.g. input-clip.mp4" : "e.g. start-frame.png")" />
                            }
                            else if (isTextLong)
                         {
@@ -369,6 +392,11 @@ function getMediaInfoFromAssetUrl(assetUrl) {
         if (filename.endsWith('.webm')) return { isVideo: true, sourceType: 'video/webm' };
         if (filename.endsWith('.mov')) return { isVideo: true, sourceType: 'video/quicktime' };
         if (filename.endsWith('.mkv')) return { isVideo: true, sourceType: 'video/x-matroska' };
+        if (filename.endsWith('.mp3')) return { isAudio: true, sourceType: 'audio/mpeg' };
+        if (filename.endsWith('.wav')) return { isAudio: true, sourceType: 'audio/wav' };
+        if (filename.endsWith('.flac')) return { isAudio: true, sourceType: 'audio/flac' };
+        if (filename.endsWith('.ogg') || filename.endsWith('.opus')) return { isAudio: true, sourceType: 'audio/ogg' };
+        if (filename.endsWith('.m4a')) return { isAudio: true, sourceType: 'audio/mp4' };
         return { isVideo: false, sourceType: '' };
     } catch {
         return { isVideo: false, sourceType: '' };
@@ -414,25 +442,94 @@ function setResult(id, type, html) {
     document.getElementById('result-' + id).innerHTML = `<div class="${cls}">${html}</div>`;
 }
 
+/* ── error details (collapsed "Debug details" block) ── */
+class ExplorerError extends Error {
+    constructor(message, debug) {
+        super(message);
+        this.debug = debug;
+    }
+}
+
+async function describeResponse(res, request, startedAt) {
+    const text = await res.text().catch(() => '');
+    let body = text;
+    try { body = text ? JSON.parse(text) : ''; } catch { /* keep raw text */ }
+    return {
+        request,
+        response: {
+            status: res.status,
+            statusText: res.statusText,
+            url: res.url,
+            redirected: res.redirected,
+            contentType: res.headers.get('content-type'),
+            headers: Object.fromEntries(res.headers.entries()),
+            body
+        },
+        durationMs: Math.round(performance.now() - startedAt)
+    };
+}
+
+function serverMessage(debug) {
+    const body = debug?.response?.body;
+    if (!body) return '';
+    if (typeof body === 'string') return body.slice(0, 300);
+    const parts = [body.title, body.detail || body.message];
+    if (body.errors) {
+        parts.push(Object.entries(body.errors)
+            .map(([k, v]) => `${k}: ${[].concat(v).join(', ')}`)
+            .join('; '));
+    }
+    return parts.filter(Boolean).join(' - ');
+}
+
+function setError(id, summaryHtml, debug) {
+    let html = summaryHtml;
+    if (debug) {
+        const full = {
+            ...debug,
+            page: { url: window.location.href, time: new Date().toISOString(), userAgent: navigator.userAgent }
+        };
+        html += `<details class="err-details">
+                   <summary>Debug details</summary>
+                   <button type="button" class="err-copy" onclick="copyDebug(this)">Copy</button>
+                   <pre>${esc(JSON.stringify(full, null, 2))}</pre>
+                 </details>`;
+    }
+    setResult(id, 'error', html);
+}
+
+function copyDebug(button) {
+    const text = button.parentElement.querySelector('pre').textContent;
+    navigator.clipboard.writeText(text).then(() => {
+        button.textContent = 'Copied';
+        setTimeout(() => { button.textContent = 'Copy'; }, 1500);
+    });
+}
+
 /* ── code example (Invoke-RestMethod — PowerShell / cross-platform) ── */
 function buildCodeExample(id) {
     const panel   = document.getElementById('panel-' + id);
     const url     = panel.dataset.baseUrl + panel.dataset.endpoint;
-        const hasFileInput = panel.querySelector('[data-type="image"], [data-type="file"]') !== null;
+        const imageKeys = Array.from(panel.querySelectorAll('[data-type="image"], [data-type="video"], [data-type="file"]'))
+            .map(el => ({ key: el.dataset.key, kind: el.dataset.type === 'video' ? 'video' : 'image', ext: el.dataset.type === 'video' ? 'mp4' : 'png' }))
+            .filter(f => f.key);
 
-        if (hasFileInput) {
-                return `# Step 1: upload image to ComfyBridge (bridge -> ComfyUI)
-curl -X POST "${panel.dataset.baseUrl}/api/v1/uploads/image" \\
-    -F "file=@@/absolute/path/to/start-frame.png" \\
+        if (imageKeys.length > 0) {
+                const uploadSteps = imageKeys.map((f, i) => `# Step 1.${i + 1}: upload ${f.kind} for "${f.key}"
+curl -X POST "${panel.dataset.baseUrl}/api/v1/uploads/${f.kind}" \\
+    -F "file=@@/absolute/path/to/${f.key}.${f.ext}" \\
     -F "type=input" \\
-    -F "overwrite=true"
+    -F "overwrite=true"`).join('\n\n');
+                const bodyFields = imageKeys.map(f => `\\"${f.key}\\":\\"<comfyFileName-for-${f.key}>\\"`).join(',');
 
-# Response contains comfyFileName. Use it in Step 2.
+                return `${uploadSteps}
 
-# Step 2: run workflow endpoint with uploaded file name
+# Each response contains comfyFileName. Use them in Step 2.
+
+# Step 2: run workflow endpoint with the uploaded file names
 curl -X POST "${url}" \\
     -H "Content-Type: application/json" \\
-    -d "{\"image\":\"<comfyFileName-from-step-1>\"}"`;
+    -d "{${bodyFields}}"`;
         }
 
     const payload = {};
@@ -496,38 +593,52 @@ function castValue(type, raw) {
     if (t === 'int' || t === 'integer')   return parseInt(raw, 10);
     if (t === 'float' || t === 'double' || t === 'number') return parseFloat(raw);
     if (t === 'bool' || t === 'boolean')  return String(raw).toLowerCase() === 'true';
-    if (t === 'image' || t === 'file')    return String(raw || '');
+    if (t === 'image' || t === 'video' || t === 'file') return String(raw || '');
     return raw;
 }
 
 async function uploadImageFile(fileInput) {
+    const file = fileInput.files[0];
+    const key = fileInput.dataset.key;
+    const kind = (fileInput.dataset.type || '').toLowerCase() === 'video' ? 'video' : 'image';
     const form = new FormData();
-    form.append('file', fileInput.files[0]);
+    form.append('file', file);
     form.append('type', fileInput.dataset.uploadType || 'input');
     form.append('overwrite', 'true');
 
-    const res = await fetch('/api/v1/uploads/image', {
+    const request = {
+        stage: 'upload',
         method: 'POST',
-        body: form
-    });
+        url: `/api/v1/uploads/${kind}`,
+        field: key,
+        file: { name: file.name, size: file.size, type: file.type },
+        form: { type: fileInput.dataset.uploadType || 'input', overwrite: true }
+    };
+    const startedAt = performance.now();
 
-    let data = null;
+    let res;
     try {
-        data = await res.json();
-    } catch {
-        data = null;
+        res = await fetch(request.url, { method: 'POST', body: form });
+    } catch (err) {
+        throw new ExplorerError(`Upload of "${key}" could not reach the server: ${err.message || err}`, {
+            request,
+            error: { name: err?.name, message: err?.message || String(err) },
+            durationMs: Math.round(performance.now() - startedAt)
+        });
     }
+
+    const debug = await describeResponse(res, request, startedAt);
 
     if (!res.ok) {
-        const reason = data?.detail || data?.title || 'Image upload failed.';
-        throw new Error(reason);
+        const reason = serverMessage(debug) || 'the server returned no details';
+        throw new ExplorerError(`Upload of "${key}" failed (HTTP ${res.status} ${res.statusText}): ${reason}`, debug);
     }
 
-    if (!data?.comfyFileName) {
-        throw new Error('Upload succeeded but comfyFileName was not returned.');
+    if (!debug.response.body?.comfyFileName) {
+        throw new ExplorerError(`Upload of "${key}" succeeded but comfyFileName was not returned.`, debug);
     }
 
-    return data.comfyFileName;
+    return debug.response.body.comfyFileName;
 }
 
 /* ── submit run ────────────────────────────────── */
@@ -544,7 +655,7 @@ async function submitRun(id) {
     const fileInputs = [];
     panel.querySelectorAll('[data-key]').forEach(el => {
         const type = (el.dataset.type || '').toLowerCase();
-        if (type === 'image' || type === 'file') {
+        if (type === 'image' || type === 'video' || type === 'file') {
             fileInputs.push(el);
             return;
         }
@@ -559,20 +670,28 @@ async function submitRun(id) {
             const hasFile = input.files && input.files.length > 0;
             const fallbackValue = (fallbackMap.get(key) || '').trim();
 
+            const kind = (input.dataset.type || '').toLowerCase() === 'video' ? 'video' : 'image';
+
             if (hasFile) {
-                setResult(id, 'pending', `⏳ Uploading image for field <strong>${esc(key)}</strong>…`);
+                setResult(id, 'pending', `⏳ Uploading ${kind} for field <strong>${esc(key)}</strong>…`);
                 payload[key] = await uploadImageFile(input);
             } else if (fallbackValue.length > 0) {
                 payload[key] = fallbackValue;
             } else {
-                setResult(id, 'error', `❌ Field <strong>${esc(key)}</strong> requires an image file or an existing Comfy filename.`);
+                setResult(id, 'error', `❌ Field <strong>${esc(key)}</strong> requires ${kind === 'video' ? 'a video' : 'an image'} file or an existing Comfy filename.`);
                 return;
             }
         }
     } catch (err) {
-        setResult(id, 'error', '❌ Upload error: ' + esc(err.message || String(err)));
+        setError(id, '❌ Upload error: ' + esc(err.message || String(err)), err.debug || {
+            request: { stage: 'upload' },
+            error: { name: err?.name, message: err?.message || String(err), stack: err?.stack }
+        });
         return;
     }
+
+    const runRequest = { stage: 'run', method: 'POST', url: endpoint, body: payload };
+    const runStartedAt = performance.now();
 
     let data;
     try {
@@ -581,50 +700,71 @@ async function submitRun(id) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
         });
-        data = await res.json();
+        const debug = await describeResponse(res, runRequest, runStartedAt);
+        data = debug.response.body;
         if (!res.ok) {
-            setResult(id, 'error', `❌ ${esc(data.title || 'Error')}: ${esc(data.detail || 'Request failed.')}`);
+            const reason = serverMessage(debug) || 'Request failed.';
+            setError(id, `❌ Run request failed (HTTP ${res.status} ${esc(res.statusText)}): ${esc(reason)}`, debug);
+            return;
+        }
+        if (!data || typeof data !== 'object' || !data.jobId) {
+            setError(id, '❌ The server accepted the request but did not return a jobId.', debug);
             return;
         }
     } catch (err) {
-        setResult(id, 'error', '❌ Network error: ' + esc(err.message));
+        setError(id, '❌ Network error: ' + esc(err.message), {
+            request: runRequest,
+            error: { name: err?.name, message: err?.message || String(err) },
+            durationMs: Math.round(performance.now() - runStartedAt)
+        });
         return;
     }
 
     const jobId = data.jobId;
     setResult(id, 'pending', `⏳ Job accepted — <strong>${esc(jobId)}</strong>. Polling for result…`);
-    await pollJob(id, jobId, panel);
+    await pollJob(id, jobId, panel, { request: runRequest, accepted: data });
 }
 
 /* ── poll job status ───────────────────────────── */
-async function pollJob(id, jobId, panel) {
+async function pollJob(id, jobId, panel, context) {
     const pollEveryMs = 2000;
     const configuredTimeoutSec = Number.parseInt(panel?.dataset.jobTimeoutSeconds || '120', 10);
     const uiTimeoutSec = Number.isFinite(configuredTimeoutSec)
         ? Math.max(180, configuredTimeoutSec + 30)
         : 180;
     const max = Math.ceil((uiTimeoutSec * 1000) / pollEveryMs);
+    let lastPollIssue = null;
+    let lastJob = null;
 
     for (let i = 0; i < max; i++) {
         await sleep(pollEveryMs);
+        const pollRequest = { stage: 'poll', method: 'GET', url: '/api/v1/jobs/' + encodeURIComponent(jobId), attempt: i + 1 };
+        const pollStartedAt = performance.now();
         try {
-            const res  = await fetch('/api/v1/jobs/' + encodeURIComponent(jobId));
-            if (!res.ok) continue;
+            const res  = await fetch(pollRequest.url);
+            if (!res.ok) {
+                lastPollIssue = await describeResponse(res, pollRequest, pollStartedAt);
+                continue;
+            }
             const job  = await res.json();
+            lastJob = job;
 
             if (job.status === 'Completed') {
                 renderDone(id, job);
                 return;
             }
             if (job.status === 'Failed') {
-                setResult(id, 'error', '❌ Generation failed: ' + esc(job.errorMessage || 'Unknown error.'));
+                setError(id, '❌ Generation failed: ' + esc(job.errorMessage || 'Unknown error.'), { ...context, job });
                 return;
             }
             const dots = '.'.repeat((i % 3) + 1);
             setResult(id, 'pending', `⏳ Status: <strong>${esc(job.status)}</strong>${dots} (${i+1}/${max})`);
-        } catch { /* ignore transient fetch errors */ }
+        } catch (err) {
+            lastPollIssue = { request: pollRequest, error: { name: err?.name, message: err?.message || String(err) } };
+        }
     }
-    setResult(id, 'error', `⏰ Polling timed out after ~${uiTimeoutSec}s. Check status manually: <a href="/api/v1/jobs/${encodeURIComponent(jobId)}" target="_blank">View job</a>`);
+    setError(id, `⏰ Polling timed out after ~${uiTimeoutSec}s. Check status manually: <a href="/api/v1/jobs/${encodeURIComponent(jobId)}" target="_blank">View job</a>`,
+        { ...context, lastJob, lastPollIssue });
 }
 
 /* ── render completed job ──────────────────────── */
@@ -642,7 +782,13 @@ function renderDone(id, job) {
             const playbackUrl = esc(choosePlaybackUrl(assetUrl, downloadUrl));
                  const debugSource = playbackUrl === s ? 'proxy' : 'direct';
             html += `<div class="img-card">
-                       ${mediaInfo.isVideo
+                       ${mediaInfo.isAudio
+                        ? `<audio controls preload="metadata" style="width:100%;">
+                               <source src="${playbackUrl}" type="${mediaInfo.sourceType}" />
+                               <source src="${s}" type="${mediaInfo.sourceType}" />
+                          </audio>
+                          <div class="debug-url"><strong>Playback URL (${debugSource}):</strong> ${playbackUrl}</div>`
+                        : mediaInfo.isVideo
                         ? `<video controls preload="metadata" playsinline style="border-radius:8px;max-width:100%;border:1px solid #e2e8f0;">
                                <source src="${playbackUrl}" type="${mediaInfo.sourceType}" />
                                <source src="${s}" type="${mediaInfo.sourceType}" />

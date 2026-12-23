@@ -14,8 +14,11 @@ It provides:
 ### API endpoints
 - `GET /api/v1/jobs/{jobId}`
 - `GET /api/v1/templates`
-- `POST /api/v1/uploads/image` (multipart image upload bridge to ComfyUI)
+- `POST /api/v1/uploads/image` (multipart image upload bridge to ComfyUI, limited by `UploadMaxFileSizeBytes` / `AllowedUploadExtensions`)
+- `POST /api/v1/uploads/video` (multipart video upload bridge, limited by `UploadMaxVideoFileSizeBytes` / `AllowedVideoUploadExtensions`)
 - `POST /api/v1/{category}/{name}` (dynamic run endpoint, latest version by name)
+- `GET /api/v1/endpoints/{path}/templates` (templates exposed by a shared endpoint; `default` = all enabled templates)
+- `POST /api/v1/endpoints/{path}/{category}/{name}` (run a template only if the shared endpoint exposes it, otherwise `404`)
 - `GET /api/v1/workflows/templates`
 - `POST /api/v1/workflows/analyze`
 - `POST /api/v1/workflows/save`
@@ -27,7 +30,9 @@ It provides:
 - `/workflows/{id}`
 - `/workflows/edit/{id}`
 - `/workflows/test/{id}`
-- `/api-explorer`
+- `/endpoints` (shared endpoints list)
+- `/endpoints/edit/{id?}` (create/edit a shared endpoint and pick its templates)
+- `/api-explorer` (use `?endpoint={path}` to scope it to a shared endpoint)
 
 ### OpenAPI
 - In Development environment, OpenAPI is mapped with `MapOpenApi()`.
@@ -52,8 +57,10 @@ Current defaults:
     "BaseUrl": "http://127.0.0.1:8189",
     "PollIntervalMs": 1000,
     "JobTimeoutSeconds": 600,
-    "UploadMaxFileSizeBytes": 10485760,
-    "AllowedUploadExtensions": [".png", ".jpg", ".jpeg", ".webp", ".bmp"]
+    "UploadMaxFileSizeBytes": 52428800,
+    "AllowedUploadExtensions": [".png", ".jpg", ".jpeg", ".webp", ".bmp"],
+    "UploadMaxVideoFileSizeBytes": 524288000,
+    "AllowedVideoUploadExtensions": [".mp4", ".webm", ".mov", ".mkv", ".avi"]
   },
   "TemplateStorage": {
     "TemplatesPath": "Templates"
@@ -73,7 +80,7 @@ Current defaults:
 
 Update at least:
 1. `ComfyUi.BaseUrl` to match your ComfyUI instance.
-2. `ComfyUi.UploadMaxFileSizeBytes` and `ComfyUi.AllowedUploadExtensions` for client upload rules.
+2. `ComfyUi.UploadMaxFileSizeBytes` / `ComfyUi.AllowedUploadExtensions` (images) and `ComfyUi.UploadMaxVideoFileSizeBytes` / `ComfyUi.AllowedVideoUploadExtensions` (videos) for client upload rules.
 3. `WorkflowAi` values if using workflow analysis features.
 4. `TemplateStorage.TemplatesPath` only if you want a different template folder.
 
@@ -317,6 +324,21 @@ Open:
 Where `<api-port>` is:
 - `5176` for F5 / `dotnet run`
 - `5180` for Docker default (or your `COMFYBRIDGE_API_PORT` override)
+
+## Shared Endpoints
+
+Share only some templates instead of the whole catalog. A shared endpoint has a user-defined `path`; its URLs are
+`/api/v1/endpoints/{path}/templates` and `POST /api/v1/endpoints/{path}/{category}/{name}`.
+
+- Create endpoints in `/endpoints`, choosing any number of templates. Or assign a template to endpoints from its
+  edit page (`/workflows/edit/{id}`) / review page. A template can belong to many endpoints and an endpoint to many templates.
+- The built-in `default` path always exposes every enabled template; legacy routes (`/api/v1/templates`,
+  `/api/v1/{category}/{name}`) are unchanged.
+- Disabled endpoints, unknown paths and templates outside the endpoint return `404`. Disabled templates are never exposed.
+- Renaming a template updates the endpoints that reference it; deleting it removes it from them.
+- Paths: lowercase letters, digits, `-`, `_` (2–64 chars); reserved: `default`, `endpoints`, `templates`, `jobs`, `uploads`, `workflow(s)`, `api`, `openapi`, `api-explorer`.
+- Stored in `EndpointStorage:FilePath` (default `Endpoints/endpoints.json`, relative to the app directory).
+- The path is not a secret: anyone who knows it can use it, and `/api/v1/jobs/*`, `/api/v1/uploads/*` and the default API stay global.
 
 ## Template Storage And Formats
 

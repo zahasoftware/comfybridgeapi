@@ -22,6 +22,7 @@ public sealed class ApiExceptionMiddleware(RequestDelegate next, ILogger<ApiExce
         var (status, title) = ex switch
         {
             TemplateNotFoundException => (StatusCodes.Status404NotFound, "Template not found"),
+            EndpointNotFoundException => (StatusCodes.Status404NotFound, "Endpoint not found"),
             InputValidationException => (StatusCodes.Status400BadRequest, "Invalid input"),
             TimeoutException => (StatusCodes.Status504GatewayTimeout, "Upstream timeout"),
             ExternalServiceException => (StatusCodes.Status502BadGateway, "Upstream service failure"),

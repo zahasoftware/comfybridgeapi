@@ -165,7 +165,7 @@ public sealed class AiWorkflowClient(HttpClient httpClient, IOptions<WorkflowAiO
             sb.AppendLine("## REQUIRED OUTPUT SCHEMA");
             sb.AppendLine("{");
             sb.AppendLine("  \"name\": \"<kebab-case-descriptive-name>\",");
-            sb.AppendLine("  \"category\": \"<text2image|text2video|image2image|image2video|inpainting|upscale|general>\",");
+            sb.AppendLine("  \"category\": \"<text2image|text2video|image2image|image2video|video2video|text2audio|inpainting|upscale|general>\",");
             sb.AppendLine("  \"description\": \"<concise description for AI agents explaining what this workflow template is used for based on the workflow nodes, models, default parameters, and inputs>\",");
             sb.AppendLine("  \"inputs\": { \"<camelCaseInputName>\": \"<type>\" },");
             sb.AppendLine("  \"mapping\": {");
@@ -227,6 +227,12 @@ public sealed class AiWorkflowClient(HttpClient httpClient, IOptions<WorkflowAiO
             sb.AppendLine("  'strength_model' → inputName: \"loraStrength\", type: \"float\",  example: 0.8");
             sb.AppendLine();
             sb.AppendLine("  'image' → inputName: \"image\", type: \"image\", example: \"input.png\"");
+            sb.AppendLine("  If the workflow has several image loader nodes (LoadImage / LoadImageMask with a literal 'image' value), map EACH one as its own input:");
+            sb.AppendLine("  the first is \"image\", the following are \"image2\", \"image3\", ... (or clear semantic names such as \"startImage\" / \"endImage\" when the node titles make the role obvious).");
+            sb.AppendLine("  Every image input must target a different node and use type \"image\".");
+            sb.AppendLine();
+            sb.AppendLine("  Video loader nodes (LoadVideo with literal 'file', VHS_LoadVideo / VHS_LoadVideoPath with literal 'video') are VIDEO inputs:");
+            sb.AppendLine("  map each one as inputName: \"video\" (then \"video2\", \"video3\", ...), type: \"video\", example: \"input.mp4\", field = the node's literal video field name.");
             sb.AppendLine();
             sb.AppendLine("## STRICT RULES");
             sb.AppendLine("- SKIP raw array references themselves, but DO inspect them to find referenced Primitive literal values.");
@@ -238,7 +244,7 @@ public sealed class AiWorkflowClient(HttpClient httpClient, IOptions<WorkflowAiO
             sb.AppendLine("- SaveImage.filename_prefix is secondary metadata, not the primary mapping result for txt2img workflows.");
             sb.AppendLine("- exampleRequest.template must be exactly \"<name>:1.0\".");
             sb.AppendLine("- exampleRequest.inputs must include EVERY declared input with a value matching its type.");
-            sb.AppendLine("- Allowed types: \"string\", \"int\", \"float\", \"bool\".");
+            sb.AppendLine("- Allowed types: \"string\", \"int\", \"float\", \"bool\", \"image\", \"video\".");
             sb.AppendLine("- Always prefer nodeId when available. nodeClass must be the exact class_type. If resolution could be ambiguous, also include nodeTitle from _meta.title as a fallback reference.");
             sb.AppendLine("- Do not limit extraction to the example class sections; include editable fields from any class in this workflow.");
             sb.AppendLine("- Return ONLY the JSON object. No markdown. No ```json. No extra text.");
@@ -389,7 +395,8 @@ public sealed class AiWorkflowClient(HttpClient httpClient, IOptions<WorkflowAiO
         var inputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var mapping = new Dictionary<string, WorkflowInputMapping>(StringComparer.OrdinalIgnoreCase);
         var clipTextNodes = new List<(string NodeId, JsonElement Inputs)>();
-
+        var imageInputCount = 0;
+        var videoInputCount = 0;
         foreach (var node in root.EnumerateObject())
         {
             if (node.Value.ValueKind != JsonValueKind.Object ||
@@ -452,7 +459,26 @@ public sealed class AiWorkflowClient(HttpClient httpClient, IOptions<WorkflowAiO
                  string.Equals(classType, "LoadImageMask", StringComparison.OrdinalIgnoreCase)) &&
                 HasLiteralField(nodeInputs, "image"))
             {
-                AddLiteralField("image", "image", node.Name, nodeInputs, "image", inputs, mapping);
+                // Every image loader becomes its own input: image, image2, image3...
+                imageInputCount++;
+                var imageInputName = imageInputCount == 1 ? "image" : $"image{imageInputCount}";
+                AddLiteralField(imageInputName, "image", node.Name, nodeInputs, "image", inputs, mapping);
+            }
+
+            if (string.Equals(classType, "LoadVideo", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(classType, "VHS_LoadVideo", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(classType, "VHS_LoadVideoPath", StringComparison.OrdinalIgnoreCase))
+            {
+                // Core LoadVideo stores the file in "file"; VideoHelperSuite loaders use "video".
+                var videoField = HasLiteralField(nodeInputs, "file") ? "file"
+                    : HasLiteralField(nodeInputs, "video") ? "video"
+                    : null;
+                if (videoField is not null)
+                {
+                    videoInputCount++;
+                    var videoInputName = videoInputCount == 1 ? "video" : $"video{videoInputCount}";
+                    AddLiteralField(videoInputName, "video", node.Name, nodeInputs, videoField, inputs, mapping);
+                }
             }
 
             if (string.Equals(classType, "VAELoader", StringComparison.OrdinalIgnoreCase))
@@ -763,13 +789,37 @@ public sealed class AiWorkflowClient(HttpClient httpClient, IOptions<WorkflowAiO
             return template;
         }
 
+        // An image loader already mapped by the AI under another name must not be duplicated by the heuristic one.
+        var aiTargets = template.Mapping.Values
+            .Where(m => !string.IsNullOrWhiteSpace(m.NodeId) && !string.IsNullOrWhiteSpace(m.Field))
+            .Select(m => (m.NodeId!, m.Field!))
+            .ToHashSet();
+        var duplicateHeuristicImages = heuristicTemplate.Mapping
+            .Where(pair => !template.Mapping.ContainsKey(pair.Key)
+                && heuristicTemplate.Inputs.TryGetValue(pair.Key, out var type)
+                && (string.Equals(type, "image", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(type, "video", StringComparison.OrdinalIgnoreCase))
+                && !string.IsNullOrWhiteSpace(pair.Value.NodeId)
+                && !string.IsNullOrWhiteSpace(pair.Value.Field)
+                && aiTargets.Contains((pair.Value.NodeId!, pair.Value.Field!)))
+            .Select(pair => pair.Key)
+            .ToList();
+
         var mergedInputs = new Dictionary<string, string>(heuristicTemplate.Inputs, StringComparer.OrdinalIgnoreCase);
+        foreach (var key in duplicateHeuristicImages)
+        {
+            mergedInputs.Remove(key);
+        }
         foreach (var (key, value) in template.Inputs)
         {
             mergedInputs[key] = value;
         }
 
         var mergedMapping = new Dictionary<string, WorkflowInputMapping>(heuristicTemplate.Mapping, StringComparer.OrdinalIgnoreCase);
+        foreach (var key in duplicateHeuristicImages)
+        {
+            mergedMapping.Remove(key);
+        }
         foreach (var (key, value) in template.Mapping)
         {
             mergedMapping[key] = value;
@@ -807,7 +857,7 @@ public sealed class AiWorkflowClient(HttpClient httpClient, IOptions<WorkflowAiO
         return expectedType switch
         {
             "string" => value is JsonValue stringValue && stringValue.TryGetValue<string>(out _),
-            "image" or "file" => value is JsonValue fileValue && fileValue.TryGetValue<string>(out _),
+            "image" or "video" or "file" => value is JsonValue fileValue && fileValue.TryGetValue<string>(out _),
             "int" or "integer" => value is JsonValue intValue && intValue.TryGetValue<int>(out _),
             "float" or "double" or "number" => value is JsonValue numberValue &&
                 (numberValue.TryGetValue<double>(out _) || numberValue.TryGetValue<decimal>(out _)),

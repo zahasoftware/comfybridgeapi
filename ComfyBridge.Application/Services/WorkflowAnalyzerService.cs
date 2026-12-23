@@ -146,9 +146,31 @@ public sealed class WorkflowAnalyzerService(IAiClient aiClient) : IWorkflowAnaly
                 string.Equals(kv.Key, "image", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(kv.Value, "image", StringComparison.OrdinalIgnoreCase)));
 
+        var hasVideoInput = classTypes.Any(c =>
+            string.Equals(c, "LoadVideo", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(c, "VHS_LoadVideo", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(c, "VHS_LoadVideoPath", StringComparison.OrdinalIgnoreCase))
+            || (inputs is not null && inputs.Any(kv =>
+                string.Equals(kv.Value, "video", StringComparison.OrdinalIgnoreCase)));
+
+        if (hasVideoInput)
+        {
+            return "video2video";
+        }
+
         if (hasVideo)
         {
             return hasImageInput ? "image2video" : "text2video";
+        }
+
+        var hasAudioOutput = classTypes.Any(c =>
+            c.StartsWith("SaveAudio", StringComparison.OrdinalIgnoreCase) ||
+            c.Contains("EmptyLatentAudio", StringComparison.OrdinalIgnoreCase) ||
+            c.Contains("PreviewAudio", StringComparison.OrdinalIgnoreCase));
+
+        if (hasAudioOutput && !hasImageInput)
+        {
+            return "text2audio";
         }
 
         var hasInpaint = classTypes.Any(c =>
@@ -192,6 +214,8 @@ public sealed class WorkflowAnalyzerService(IAiClient aiClient) : IWorkflowAnaly
         {
             "image2video" => "Image-to-video (I2V) workflow that generates video from an input image and text prompts",
             "text2video" => "Text-to-video (T2V) workflow that generates video from text prompts",
+            "video2video" => "Video-to-video (V2V) workflow that transforms an input video guided by text prompts",
+            "text2audio" => "Text-to-audio (T2A) workflow that generates audio from text prompts",
             "inpainting" => "Inpainting workflow that edits or regenerates masked regions of an input image",
             "upscale" => "Upscaling workflow that enhances image resolution and detail",
             "image2image" => "Image-to-image (I2I) workflow that transforms an input image guided by text prompts",

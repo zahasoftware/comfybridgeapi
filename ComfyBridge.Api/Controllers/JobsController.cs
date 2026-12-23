@@ -19,7 +19,9 @@ public sealed class JobsController(IJobService jobService, IComfyClient comfyCli
         [".mp3"] = "audio/mpeg",
         [".wav"] = "audio/wav",
         [".ogg"] = "audio/ogg",
-        [".m4a"] = "audio/mp4"
+        [".m4a"] = "audio/mp4",
+        [".flac"] = "audio/flac",
+        [".opus"] = "audio/ogg"
     };
 
     [HttpGet("{jobId}")]

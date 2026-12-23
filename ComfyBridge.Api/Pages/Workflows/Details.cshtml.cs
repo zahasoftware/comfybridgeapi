@@ -5,11 +5,15 @@ using ComfyBridge.Application.Services;
 using ComfyBridge.Domain.Exceptions;
 using ComfyBridge.Domain.Models;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace ComfyBridge.Api.Pages.Workflows;
 
-public sealed class DetailsModel(ITemplateService templateService, IWorkflowDraftStore draftStore) : PageModel
+public sealed class DetailsModel(
+    ITemplateService templateService,
+    IEndpointService endpointService,
+    IWorkflowDraftStore draftStore) : PageModel
 {
     [BindProperty]
     public string Name { get; set; } = string.Empty;
@@ -37,6 +41,17 @@ public sealed class DetailsModel(ITemplateService templateService, IWorkflowDraf
 
     [BindProperty]
     public List<EditableInput> Inputs { get; set; } = [];
+
+    [BindProperty]
+    public List<Guid> SelectedEndpointIds { get; set; } = [];
+
+    public IReadOnlyList<SharedEndpoint> AvailableEndpoints { get; private set; } = [];
+
+    public override async Task OnPageHandlerExecutionAsync(PageHandlerExecutingContext context, PageHandlerExecutionDelegate next)
+    {
+        AvailableEndpoints = await endpointService.GetAllAsync(HttpContext.RequestAborted);
+        await next();
+    }
 
     public IReadOnlyCollection<string> DetectedNodeTypes { get; private set; } = [];
 
@@ -92,6 +107,9 @@ public sealed class DetailsModel(ITemplateService templateService, IWorkflowDraf
             ? template.Description
             : BuildDescriptionFromJson(WorkflowJson, template.Inputs);
         DetectedNodeTypes = ExtractNodeTypes(template.Workflow);
+        SelectedEndpointIds = (await endpointService.GetEndpointsForTemplateAsync(template.TemplateKey, cancellationToken))
+            .Select(e => e.Id)
+            .ToList();
         Inputs = template.Mapping
             .Select(pair => new EditableInput
             {
@@ -163,7 +181,7 @@ public sealed class DetailsModel(ITemplateService templateService, IWorkflowDraf
 
         try
         {
-            await templateService.SaveTemplateAsync(new WorkflowTemplate
+            var toSave = new WorkflowTemplate
             {
                 Name = Name.Trim(),
                 Version = Version.Trim(),
@@ -173,7 +191,10 @@ public sealed class DetailsModel(ITemplateService templateService, IWorkflowDraf
                 Workflow = workflowNode,
                 Inputs = inputs,
                 Mapping = mapping
-            }, cancellationToken);
+            };
+
+            await templateService.SaveTemplateAsync(toSave, cancellationToken);
+            await endpointService.SetEndpointsForTemplateAsync(toSave.TemplateKey, SelectedEndpointIds, cancellationToken);
         }
         catch (InputValidationException ex)
         {

@@ -1,0 +1,119 @@
+@page "/endpoints"
+@model ComfyBridge.Api.Pages.Endpoints.IndexModel
+@{
+    ViewData["Title"] = "Shared Endpoints";
+}
+
+<style>
+    body { margin: 2rem; background: #f8fafc; }
+    .card { background: #fff; border-radius: 12px; padding: 1.25rem; box-shadow: 0 8px 24px rgba(15,23,42,.08); margin-bottom: 1rem; }
+    .row { display: flex; justify-content: space-between; gap: 1rem; align-items: center; }
+    .muted { color: #6b7280; font-size: .95rem; }
+    table { width: 100%; border-collapse: collapse; margin-top: .5rem; }
+    th, td { text-align: left; padding: .65rem .5rem; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
+    .actions { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+    .btn { border: 0; border-radius: 8px; padding: .5rem .8rem; cursor: pointer; text-decoration: none; display: inline-block; font-weight: 600; font: inherit; font-weight: 600; }
+    .btn-primary { background: #0f766e; color: #fff; }
+    .btn-ghost { background: #e2e8f0; color: #0f172a; }
+    .btn-danger { background: #dc2626; color: #fff; }
+    .badge { display: inline-block; background: #ecfeff; color: #155e75; padding: .15rem .45rem; border-radius: 999px; font-size: .78rem; }
+    .badge-off { background: #fee2e2; color: #991b1b; }
+    code { background: #f1f5f9; border-radius: 6px; padding: .1rem .35rem; font-size: .85rem; word-break: break-all; }
+</style>
+
+<div class="card row">
+    <div>
+        <h1>Shared Endpoints</h1>
+        <p class="muted">Expose only selected templates under their own URL path. The default endpoint exposes all enabled templates.</p>
+    </div>
+    <a class="btn btn-primary" href="/endpoints/edit">New Endpoint</a>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(Model.StatusMessage))
+{
+    <div class="card">@Model.StatusMessage</div>
+}
+
+<div class="card">
+    <table>
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>URL</th>
+                <th>Templates</th>
+                <th>Status</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><strong>Default</strong><br /><span class="muted">All enabled templates (built-in)</span></td>
+                <td>
+                    <code>@Model.BaseUrl/api/v1/endpoints/default/templates</code><br />
+                    <span class="muted">Legacy <code>/api/v1/templates</code> keeps working.</span>
+                </td>
+                <td>@Model.DefaultTemplateCount</td>
+                <td><span class="badge">Active</span></td>
+                <td>
+                    <button type="button" class="btn btn-ghost" data-copy="@Model.BaseUrl/api/v1/endpoints/default/templates">Copy URL</button>
+                </td>
+            </tr>
+            @foreach (var endpoint in Model.Endpoints)
+            {
+                var url = $"{Model.BaseUrl}/api/v1/endpoints/{endpoint.Path}/templates";
+                <tr>
+                    <td>
+                        <strong>@endpoint.Name</strong>
+                        @if (!string.IsNullOrWhiteSpace(endpoint.Description))
+                        {
+                            <br /><span class="muted">@endpoint.Description</span>
+                        }
+                    </td>
+                    <td><code>@url</code></td>
+                    <td>@Model.ActiveTemplateCount(endpoint)</td>
+                    <td>
+                        @if (endpoint.Enabled)
+                        {
+                            <span class="badge">Active</span>
+                        }
+                        else
+                        {
+                            <span class="badge badge-off">Disabled</span>
+                        }
+                    </td>
+                    <td>
+                        <div class="actions">
+                            <button type="button" class="btn btn-ghost" data-copy="@url">Copy URL</button>
+                            <a class="btn btn-ghost" href="/api-explorer?endpoint=@Uri.EscapeDataString(endpoint.Path)">Test</a>
+                            <a class="btn btn-ghost" href="/endpoints/edit/@endpoint.Id" style="background:#dbeafe;color:#1e40af;">Edit</a>
+                            <form method="post" asp-page-handler="Delete" onsubmit="return confirm('Delete this endpoint? Its URL will stop working.');">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@endpoint.Id" />
+                                <button class="btn btn-danger" type="submit">Delete</button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    @if (Model.Endpoints.Count == 0)
+    {
+        <p class="muted" style="margin-top:1rem;">No custom endpoints yet. Create one to share only some templates.</p>
+    }
+</div>
+
+<script>
+    document.querySelectorAll('[data-copy]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            const original = btn.textContent;
+            try {
+                await navigator.clipboard.writeText(btn.dataset.copy);
+                btn.textContent = 'Copied!';
+            } catch {
+                btn.textContent = 'Copy failed';
+            }
+            setTimeout(() => btn.textContent = original, 1500);
+        });
+    });
+</script>

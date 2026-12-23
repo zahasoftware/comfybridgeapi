@@ -15,4 +15,6 @@ public interface ITemplateService
     Task<WorkflowTemplate> SaveTemplateAsync(WorkflowTemplate template, CancellationToken cancellationToken);
 
     Task DeleteTemplateAsync(string name, string version, CancellationToken cancellationToken);
+
+    Task<WorkflowTemplate> RenameTemplateAsync(string name, string version, string newName, string newVersion, CancellationToken cancellationToken);
 }

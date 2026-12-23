@@ -11,14 +11,17 @@ namespace ComfyBridge.Api.Controllers;
 /// Exposes a simple, category-namespaced run endpoint for every saved workflow template.
 ///
 ///   POST /api/v1/{category}/{name}
+///   POST /api/v1/endpoints/{endpointPath}/{category}/{name}   (only templates shared by that endpoint)
 ///   Body: only the fields declared in the template's input mapping.
 ///
-/// Category examples: text2image, text2video, image2image, image2video, inpainting, upscale, general
+/// Category examples: text2image, text2video, image2image, image2video, text2audio, inpainting, upscale, general
 /// </summary>
 [ApiController]
 [Route("api/v1/{category}/{name}")]
+[Route("api/v1/endpoints/{endpointPath}/{category}/{name}")]
 public sealed class RunController(
     ITemplateService templateService,
+    IEndpointService endpointService,
     IGenerationService generationService) : ControllerBase
 {
     /// <summary>
@@ -32,6 +35,7 @@ public sealed class RunController(
     public async Task<IActionResult> Run(
         [FromRoute] string category,
         [FromRoute] string name,
+        [FromRoute] string? endpointPath,
         [FromBody] JsonObject? body,
         CancellationToken cancellationToken)
     {
@@ -40,8 +44,10 @@ public sealed class RunController(
             throw new InputValidationException("Request body is required and must be a JSON object.");
         }
 
-        // Find the latest version of this template.
-        var template = await templateService.GetTemplateAsync(name, version: null, cancellationToken);
+        // Find the latest version of this template, restricted to the shared endpoint when one is in the route.
+        var template = endpointPath is null
+            ? await templateService.GetTemplateAsync(name, version: null, cancellationToken)
+            : await endpointService.ResolveTemplateAsync(endpointPath, name, cancellationToken);
 
         // Build a safe inputs object with only declared mapped fields.
         // Unknown keys are rejected; missing keys are rejected.
@@ -104,7 +110,8 @@ public sealed class RunController(
             StatusUrl = $"/api/v1/jobs/{job.JobId}",
             Template = template.Name,
             Version = template.Version,
-            Category = string.IsNullOrWhiteSpace(template.Category) ? category : template.Category
+            Category = string.IsNullOrWhiteSpace(template.Category) ? category : template.Category,
+            Endpoint = endpointPath?.ToLowerInvariant()
         });
     }
 

@@ -1,6 +1,7 @@
 using ComfyBridge.Application.Contracts;
 using ComfyBridge.Infrastructure.Ai;
 using ComfyBridge.Infrastructure.Comfy;
+using ComfyBridge.Infrastructure.Endpoints;
 using ComfyBridge.Infrastructure.Options;
 using ComfyBridge.Infrastructure.Queue;
 using ComfyBridge.Infrastructure.Stores;
@@ -16,10 +17,12 @@ public static class InfrastructureServiceCollectionExtensions
     {
         services.Configure<ComfyUiOptions>(configuration.GetSection(ComfyUiOptions.SectionName));
         services.Configure<TemplateStorageOptions>(configuration.GetSection(TemplateStorageOptions.SectionName));
+        services.Configure<EndpointStorageOptions>(configuration.GetSection(EndpointStorageOptions.SectionName));
         services.Configure<JobStoreOptions>(configuration.GetSection(JobStoreOptions.SectionName));
         services.Configure<WorkflowAiOptions>(configuration.GetSection(WorkflowAiOptions.SectionName));
 
         services.AddSingleton<ITemplateRepository, FileTemplateRepository>();
+        services.AddSingleton<IEndpointRepository, FileEndpointRepository>();
         services.AddSingleton<IGenerationJobQueue, InMemoryGenerationJobQueue>();
 
         var provider = configuration.GetSection(JobStoreOptions.SectionName)["Provider"] ?? "InMemory";

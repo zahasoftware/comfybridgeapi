@@ -1,0 +1,27 @@
+@model ComfyBridge.Api.Pages.Shared.EndpointPickerModel
+
+<div class="card">
+    <h2>Shared Endpoints</h2>
+    <p style="font-size:.85rem;color:#6b7280;margin-bottom:.6rem;">
+        Choose which shared endpoints expose this template. The <code>default</code> endpoint always includes every enabled template.
+    </p>
+    @if (Model.Endpoints.Count == 0)
+    {
+        <p style="color:#6b7280;">No shared endpoints yet. <a href="/endpoints/edit" target="_blank">Create one</a> and reload this page.</p>
+    }
+    else
+    {
+        foreach (var endpoint in Model.Endpoints)
+        {
+            <label style="display:flex;align-items:center;gap:.5rem;font-weight:400;padding:.25rem 0;">
+                <input type="checkbox" name="SelectedEndpointIds" value="@endpoint.Id" checked="@Model.Selected.Contains(endpoint.Id)" style="width:auto;" />
+                <strong>@endpoint.Name</strong>
+                <code style="color:#475569;">/api/v1/endpoints/@endpoint.Path</code>
+                @if (!endpoint.Enabled)
+                {
+                    <span class="chip" style="background:#fee2e2;color:#991b1b;">Disabled</span>
+                }
+            </label>
+        }
+    }
+</div>
